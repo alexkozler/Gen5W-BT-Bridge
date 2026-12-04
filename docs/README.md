@@ -1,0 +1,28 @@
+# Docs
+
+Status on 2026-12-04: Phase 0 desk research done. Phase 1 proof of concept built and run on the car
+once: **stock Bluetooth RFCOMM works on Gen5W in both roles**. Phase 1 is not finished: the Android
+Auto, call and uninstall tests still need logged runs ([compatibility.md](compatibility.md)).
+
+| Document | What |
+| --- | --- |
+| [phase0-audit.md](phase0-audit.md) | Upstream revisions read, and what is known, documented, inferred or unknown about Bluetooth, installing, vehicle data and the phone side |
+| [decisions/](decisions/) | ADR 0001 transport, 0002 packaging, 0003 shared core, 0004 toolchain, 0005 starting with the phone, 0006 authentication (proposed) |
+| [protocol.md](protocol.md) | Wire protocol 0.1: framing, JSON-RPC rules, methods, errors, limits |
+| [test-plan.md](test-plan.md) | The manual car tests, with a log template |
+| [compatibility.md](compatibility.md) | What it is built for, what has been checked, and the blanks to fill in at the first run |
+| [open-questions.md](open-questions.md) | What is still unknown, by phase |
+| [build.md](build.md) | Tools, signing key, building, the PC mock server |
+
+The design, the research behind it and the roadmap are in [design.md](design.md).
+
+## Repository layout
+
+| Path | What |
+| --- | --- |
+| `core/` | The protocol in plain Java, shared by everything ([ADR 0003](decisions/0003-shared-pure-java-core.md)); its tests in `core/test/` |
+| `protocol/fixtures/` | Golden request and answer cases every implementation must pass |
+| `hu/` | The head unit test app (API 19) and its NEMESIS package and stick files |
+| `phone/` | The phone test app (Android 8 and later, built against Android 17) |
+| `tools/` | APK signer, PC mock server, Docker build image, Android SDK installer |
+| `tests/` | The offline checks `build.sh` runs |

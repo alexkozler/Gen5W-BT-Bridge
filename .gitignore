@@ -1,0 +1,12 @@
+# Build output
+build/
+*.zip
+*.apk
+
+# Not for git: build tools (devtools/ or BRG_TOOLS), the signing key, anything copied from a car
+/devtools/
+/android-sdk/
+/keys/
+/car-files/
+/private/
+/logs/

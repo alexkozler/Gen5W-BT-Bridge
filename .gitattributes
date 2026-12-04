@@ -1,0 +1,7 @@
+# LF everywhere, also on Windows: the build runs on Linux and scripts may run on the car's mksh.
+* text=auto eol=lf
+*.png binary
+*.apk binary
+*.jar binary
+*.zip binary
+*.keystore binary

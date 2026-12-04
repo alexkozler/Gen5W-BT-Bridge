@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Gen5W Bridge, phone side, Phase 1 proof of concept: connects to the head unit's bridge over
+     Bluetooth RFCOMM (or the head unit connects to it), says hello and pings. Sideloaded test app
+     for current phones: built against Android 17 (API 37), targets Android 15 (API 35), runs on
+     Android 8 and later. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.gen5w.bridge.phone"
+    android:versionCode="2"
+    android:versionName="0.2.0">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+    <!-- Android 12 and later: talking to a device that is already paired (runtime permission,
+         "Nearby devices"). No BLUETOOTH_SCAN: the app never scans, it uses the existing pairing with
+         the car, so it needs no location permission either. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Android 8 to 11 only, as Google's Bluetooth permissions guide says. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <!-- Only for the TCP test against tools/mock-server on a PC (development without the car). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application
+        android:label="@string/app_name"
+        android:theme="@android:style/Theme.DeviceDefault"
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules">
+        <activity
+            android:name=".PhoneActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

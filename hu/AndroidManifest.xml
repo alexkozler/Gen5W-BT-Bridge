@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Gen5W Bridge, head unit side, proof of concept: a Bluetooth RFCOMM echo service and a
+     read-only Bluetooth diagnostics screen. No vehicle data, no commands, no network, no root
+     (except NEMESIS's root channel to copy the diagnostics to a USB stick), no start at boot.
+     Starts by itself only with automatic start switched on (AutoStart), when a paired phone connects. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.gen5w.bridge.hu"
+    android:versionCode="2"
+    android:versionName="0.2.0">
+    <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
+    <!-- Listening on and connecting RFCOMM sockets, reading the adapter and the bonded devices.
+         Not BLUETOOTH_ADMIN: the app never scans, changes Bluetooth settings or turns Bluetooth on.
+         Not INTERNET: Phase 1 opens no network socket on the head unit. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <application
+        android:label="@string/app_name"
+        android:theme="@android:style/Theme.Holo.NoActionBar"
+        android:allowBackup="false">
+        <!-- The test screen. Opened from NEMESIS Manager (the package's component); no launcher icon. -->
+        <activity
+            android:name=".BridgeActivity"
+            android:label="@string/app_name"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|keyboardHidden|locale|fontScale|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+            </intent-filter>
+        </activity>
+        <!-- Owns the RFCOMM listener and sessions, so they go on while Android Auto is in front.
+             Started only from the test screen; not exported. -->
+        <service
+            android:name=".BridgeService"
+            android:exported="false" />
+        <!-- Automatic start: disabled here, enabled only by the test screen's switch. Exported because
+             the system sends it Bluetooth's protected ACL broadcasts; it reacts to nothing else. -->
+        <receiver
+            android:name=".AutoStart"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

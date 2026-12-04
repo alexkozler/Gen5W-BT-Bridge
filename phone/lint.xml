@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Android Lint settings for the phone app. build.sh runs lint after compiling it, and any error or
+     warning stops the build. Only deliberate choices are switched off here, each with its reason. -->
+<lint>
+    <!-- targetSdk 35 is deliberate: raising it changes how Android treats the app at run time, so it
+         is a separate step with a phone test (docs/decisions/0004-toolchain-no-gradle.md). -->
+    <issue id="OldTargetApi" severity="ignore" />
+    <!-- A test app: the launcher's default icon is fine. -->
+    <issue id="MissingApplicationIcon" severity="ignore" />
+</lint>
