@@ -42,6 +42,8 @@ final class BtProbe {
         b.append("Device: model ").append(Build.MODEL).append(", product ").append(Build.PRODUCT).append(", board ")
                 .append(Build.BOARD).append(", hardware ").append(Build.HARDWARE).append('\n');
 
+        b.append("\n[Process]\n").append(ProcessInfo.report(c));
+
         PackageManager pm = c.getPackageManager();
         b.append("\n[Platform]\n");
         b.append("feature android.hardware.bluetooth: ").append(pm.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH)).append('\n');
@@ -92,7 +94,8 @@ final class BtProbe {
                                 .append(" name ").append(name(d.getName(), forExport))
                                 .append(", type ").append(type(d))
                                 .append(", class ").append(major(d.getBluetoothClass()))
-                                .append(", bond ").append(bond(d.getBondState())).append('\n');
+                                .append(", bond ").append(bond(d.getBondState()))
+                                .append(", link ").append(link(BridgeService.linkUp(d))).append('\n');
                         ParcelUuid[] uu = d.getUuids();
                         if (uu == null) {
                             b.append("   services (cached): none known\n");
@@ -253,6 +256,12 @@ final class BtProbe {
             case 3: return "dual";
             default: return "unknown (" + t + ")";
         }
+    }
+
+    /** BridgeService.linkUp: up, down, or that this Android cannot say. */
+    private static String link(Boolean up) {
+        if (up == null) return "not known (no BluetoothDevice.isConnected on this Android)";
+        return up.booleanValue() ? "up" : "down";
     }
 
     private static String bond(int b) {

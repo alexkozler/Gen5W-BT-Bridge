@@ -1,4 +1,4 @@
-Gen5W Bridge POC 0.4.0 (HMG-API mod "gen5w-bridge") - a test, not a feature
+Gen5W Bridge POC 0.4.1 (HMG-API mod "gen5w-bridge") - a test, not a feature
 ==========================================================================
 
 What it is
@@ -45,9 +45,13 @@ The test screen
   next version's pairing) into the report; it makes one test key in the
   app's own keystore and deletes it again.
 - Start after Stop also calls the phone back.
-- Right: SERVER / SESSION / AUTO / REVERSE / CALLBACK status, the probe
-  (what Android and HMG-API report; read only) and the log.
-- Close screen leaves a started listener running; Stop ends it.
+- Right: SERVER / SESSION / AUTO / REVERSE / CALLBACK / PROCESS status,
+  the probe (what Android and HMG-API report; read only) and the log.
+- Close screen leaves a started listener running; Stop ends it. While it
+  runs, the app keeps a notification ("Bluetooth link for the phone
+  app"), so that Android does not end it with the screen closed.
+- Restart the head unit once after installing the mod, even if HMG-API
+  does not ask: Android Auto's events may only arrive after a restart.
 
 Phone side
 Install bridge-poc-phone-<version>.apk on the phone (allow installing
@@ -65,11 +69,13 @@ The tests are in docs/test-plan.md in the source ("Run 2").
 
 Save to USB
 Writes BRIDGE/<time>/ to the stick: report.txt (status and probe; device
-names left out, Bluetooth addresses shortened to the last byte) and the
-app's log. Android does not let the app write to the stick itself, so
-the mod's small save-usb script copies those files there as root, only
-when you press Save to USB (its log: HMG-API app > Logs). It is still
-about your car: share it only where you mean to.
+names left out, Bluetooth addresses shortened to the last byte), the
+app's log, and system.txt: the head unit's own log lines that name the
+app (when Android started or ended it, and why), as the system wrote
+them. Android does not let the app write to the stick itself, so the
+mod's small save-usb script copies those files there as root, only when
+you press Save to USB (its log: HMG-API app > Logs). It is still about
+your car: share it only where you mean to.
 
 Uninstall
 In the HMG-API app, tap Remove under Gen5W Bridge POC, confirm, then Apply

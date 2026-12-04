@@ -34,7 +34,10 @@ public final class AndroidAutoEvents extends BroadcastReceiver {
         // Bluetooth event is handled, and the car coming back later goes by it (BridgeService.resume)
         Status.aaUp = AA_CONNECTED.equals(event);
         if (Status.autoPhone == null) {
-            HLog.i("android auto: " + event + " (no phone followed: nothing to do)");
+            HLog.i("android auto: " + event + " (no phone followed" + (Status.aaUp ? "; looking for one connected already)" : ")"));
+            // Android Auto needs the phone's Bluetooth, so the phone is likely connected already
+            // (no ACL_CONNECTED will come): e.g. this process was ended and started again
+            if (Status.aaUp) BridgeService.look(c, "Android Auto connected", false);
             return;
         }
         BridgeService.send(c, AA_CONNECTED.equals(event) ? BridgeService.AUTO_AA_UP : BridgeService.AUTO_AA_DOWN, null);

@@ -24,12 +24,14 @@ Gradle. [Learning from it](#learning-from-it) maps where each piece is, and
 
 ## Status
 
-Current version: **0.4.0**, built but not yet run on the car. The car run so far used 0.1.0.
+Current version: **0.4.1**, built but not yet run on the car. Run 1 used 0.1.0; run 2 began with
+0.4.0, whose head unit app Android ended within seconds of its screen closing. 0.4.1 keeps it
+running in the foreground and saves the evidence of what ends it.
 
 | Phase | What | State |
 | --- | --- | --- |
 | 0 | Research: what Gen5W, NEMESIS and HMG-API offer | Done ([phase0-audit.md](docs/phase0-audit.md)) |
-| 1 | Bluetooth test link, test messages only | **Works on one car** (0.1.0): a 2022 Ioniq 5 (US, software 260903) with an Android 17 phone, both directions, no failed message in a first run. The Android Auto, call and uninstall checks still need a logged run (run 2, with 0.4.0) |
+| 1 | Bluetooth test link, test messages only | **Works on one car** (0.1.0): a 2022 Ioniq 5 (US, software 260903) with an Android 17 phone, both directions, no failed message in a first run. The Android Auto, call and uninstall checks still need a logged run (run 2, with 0.4.1) |
 | 2 | A safe, authenticated link that starts and stops with the phone and the car, and reconnects by itself | Started: starting with the phone, stopping with the car, and reconnecting both ways (with a heartbeat, [ADR 0008](docs/decisions/0008-reconnect-policy.md)) are built, not yet car-tested; the phone side only while its test app is in front. Authentication is proposed ([ADR 0006](docs/decisions/0006-app-level-authentication.md)), not built |
 | 3 | Reading vehicle data (battery and climate status), through HMG-API | Not started |
 | 4 | Showing it in Android Auto: an app in its launcher, and a widget if Android Auto allows one | Not started |
@@ -133,7 +135,7 @@ the [decisions](docs/decisions/) explain the choices behind them.
 | Know when Android Auto connects | [AndroidAutoEvents.java](hu/src/com/gen5w/bridge/hu/AndroidAutoEvents.java) |
 | Reconnect by itself without calling a dead end: who calls whom, bounded retries, a heartbeat | [ADR 0008](docs/decisions/0008-reconnect-policy.md), [Link.java](phone/src/com/gen5w/bridge/phone/Link.java) (the phone), [BridgeService.java](hu/src/com/gen5w/bridge/hu/BridgeService.java) (the head unit), [Heartbeat.java](core/src/com/gen5w/bridge/core/Heartbeat.java), [Closing.java](core/src/com/gen5w/bridge/core/Closing.java) |
 | Start with the phone's Bluetooth connection instead of at boot | [AutoStart.java](hu/src/com/gen5w/bridge/hu/AutoStart.java), [ADR 0005](docs/decisions/0005-head-unit-starts-with-the-phone.md) |
-| Get files from the head unit onto a USB stick | [UsbExport.java](hu/src/com/gen5w/bridge/hu/UsbExport.java) and the root helper [save-usb.sh](hmgapi/bin/save-usb.sh), which checks everything it is given |
+| Get files from the head unit onto a USB stick | [UsbExport.java](hu/src/com/gen5w/bridge/hu/UsbExport.java) and the root helper [save-usb.sh](hmgapi/bin/save-usb.sh), which checks everything it is given and adds the head unit's own log lines about the app |
 | Keep logs safe to share (names hidden, addresses shortened) | [Redact.java](core/src/com/gen5w/bridge/core/Redact.java), [HLog.java](hu/src/com/gen5w/bridge/hu/HLog.java) |
 | See what a head unit offers without changing anything | [BtProbe.java](hu/src/com/gen5w/bridge/hu/BtProbe.java) (Bluetooth, HMG-API, the car's system services by name), [CryptoCheck.java](hu/src/com/gen5w/bridge/hu/CryptoCheck.java) |
 | Develop without the car | [tools/mock-server/](tools/mock-server/) and the phone app's TCP test; [Loopback.java](core/src/com/gen5w/bridge/core/Loopback.java) for tests |

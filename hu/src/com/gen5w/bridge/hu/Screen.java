@@ -33,7 +33,10 @@ final class Screen {
         if (Status.lastEnd.length() > 0) b.append("         last ended: ").append(Status.lastEnd).append('\n');
         b.append("AUTO     ").append(AutoStart.enabled(c) ? "ON" : "OFF");
         if (AutoStart.enabled(c)) {
-            b.append("   ").append(Status.autoPhone == null ? "waiting for a paired phone to connect" : Status.auto + ": " + Status.autoDetail);
+            String hint = Status.autoHint;
+            b.append("   ").append(Status.autoPhone == null
+                    ? "waiting for a paired phone to connect" + (hint.length() > 0 ? " (" + hint + ")" : "")
+                    : Status.auto + ": " + Status.autoDetail);
         }
         b.append('\n');
         b.append("REVERSE  ").append(Status.reverse.toUpperCase(java.util.Locale.US));
@@ -50,7 +53,9 @@ final class Screen {
                 .append("\", protocol ").append(Protocol.VERSION).append('\n');
         b.append("APP      ").append(Version.NAME).append(", instance ").append(Status.INSTANCE)
                 .append(", process up ").append((now - Status.PROCESS_START_UPTIME) / 1000).append(" s, uptime ")
-                .append(now / 1000).append(" s");
+                .append(now / 1000).append(" s\n")
+                .append("PROCESS  foreground service ").append(Status.foreground ? "yes" : "no").append(", ")
+                .append(ProcessInfo.priority());
         return b.toString();
     }
 }

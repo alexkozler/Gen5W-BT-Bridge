@@ -42,6 +42,8 @@ public final class AutoStart extends BroadcastReceiver {
         PackageManager pm = c.getPackageManager();
         pm.setComponentEnabledSetting(component(c), state, PackageManager.DONT_KILL_APP);
         pm.setComponentEnabledSetting(new ComponentName(c, AndroidAutoEvents.class), state, PackageManager.DONT_KILL_APP);
+        // Android Auto's state is only heard while the switch is on: not known after it changes
+        Status.aaUp = false;
     }
 
     private static ComponentName component(Context c) {

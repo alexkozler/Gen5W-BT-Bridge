@@ -2,9 +2,10 @@
 
 Status on 2026-12-04: Phase 0 desk research done. Phase 1 proof of concept built and run on the car
 once: **stock Bluetooth RFCOMM works on Gen5W in both roles**. Phase 1 is not finished: the Android
-Auto, call and uninstall tests still need logged runs ([compatibility.md](compatibility.md)). 0.4.0, the
+Auto, call and uninstall tests still need logged runs ([compatibility.md](compatibility.md)). 0.4.1, the
 version for run 2, is an HMG-API mod ([ADR 0007](decisions/0007-hmgapi-mod-only.md)) that also
-reconnects by itself ([ADR 0008](decisions/0008-reconnect-policy.md)).
+reconnects by itself ([ADR 0008](decisions/0008-reconnect-policy.md)) and keeps its head unit
+service running with the screen closed ([ADR 0005](decisions/0005-head-unit-starts-with-the-phone.md), 0.4.1).
 
 | Document | What |
 | --- | --- |

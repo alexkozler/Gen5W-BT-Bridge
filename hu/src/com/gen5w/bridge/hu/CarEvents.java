@@ -41,6 +41,13 @@ public final class CarEvents extends BroadcastReceiver {
         String event = intent == null ? null : intent.getStringExtra(EXTRA_EVENT);
         if (event == null) return;
         boolean active = BridgeService.active();
+        boolean back = UNPARKED.equals(event) || WAKE.equals(event);
+        if (!active && back && AutoStart.enabled(app)) {
+            // nothing followed, e.g. this process was ended while parked: the phone may be connected already
+            HLog.i("car event: " + event + " (nothing running; automatic start on: looking for a phone connected already)");
+            BridgeService.look(app, "the car is on again (" + event + ")", false);
+            return;
+        }
         HLog.i("car event: " + event + (active ? "" : " (nothing running: nothing to do)"));
         if (!active) return;
         if (SHUTDOWN.equals(event) || PARKED.equals(event)) {

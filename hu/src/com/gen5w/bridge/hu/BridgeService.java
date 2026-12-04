@@ -1,11 +1,15 @@
 package com.gen5w.bridge.hu;
 
+import android.app.Notification;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -15,12 +19,23 @@ import com.gen5w.bridge.core.Closing;
 import com.gen5w.bridge.core.Redact;
 import com.gen5w.bridge.core.ServerSession;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
 /**
  * Owns the listener and the outgoing connection, so they outlive the test screen (the phone test
  * runs with Android Auto in front). Started from the test screen, or, with automatic start on, by
  * AutoStart when a paired phone's Bluetooth connects. Never at boot, no restart by Android after it
- * is killed (START_NOT_STICKY), no wake lock, no notification. If Android ends the process, the
- * screen shows a new instance id and the log a new start.
+ * is killed (START_NOT_STICKY), no wake lock. If Android ends the process, the screen shows a new
+ * instance id and the log a new start.
+ *
+ * In the foreground while it listens, calls, has a session or follows a phone (0.4.1): car run 2
+ * found the process ended within seconds of the test screen closing (0.4.0 ran without a
+ * notification, so Android could end it at will). A foreground service is the one public way to ask
+ * Android to keep it; it needs a notification. Back to the background when nothing runs. While it
+ * runs it also logs the Bluetooth link to each device coming and going, so a session's end can be
+ * told apart from the link itself dropping.
  *
  * Automatic start (ADR 0005, ADR 0007): when a bonded phone connects, the service waits for Android
  * Auto to come up (HMG-API's aa_connected, then AA_SETTLE_MS), or AUTO_FALLBACK_MS at most, then
@@ -51,7 +66,15 @@ public final class BridgeService extends Service {
     static final String CAR_PARKED = "com.gen5w.bridge.hu.CAR_PARKED";
     static final String CAR_SHUTDOWN = "com.gen5w.bridge.hu.CAR_SHUTDOWN";
     static final String CAR_BACK = "com.gen5w.bridge.hu.CAR_BACK";
+    /** Automatic start: look for a paired phone that is connected already (EXTRA_WHY says why now). */
+    static final String AUTO_LOOK = "com.gen5w.bridge.hu.AUTO_LOOK";
     static final String EXTRA_ADDRESS = "address";
+    static final String EXTRA_WHY = "why";
+    /** AUTO_LOOK: the owner asked (the switch), so an earlier Stop no longer holds. */
+    static final String EXTRA_OWNER = "owner";
+    private static final int NOTE_ID = 1;
+    /** While in the foreground: how often to check whether anything still runs. */
+    private static final long FOREGROUND_CHECK_MS = 5000;
 
     /**
      * The longest wait for Android Auto after the phone connects: then it listens anyway (Android
@@ -72,6 +95,28 @@ public final class BridgeService extends Service {
     /** Main thread only: a goodbye is going out before a stop; Start meanwhile waits for it. */
     private boolean stopping;
     private boolean startAfterStop;
+    /** Main thread only: startForeground is in effect. */
+    private boolean foreground;
+    /** Main thread only: stopSelf was called for this command; no foreground until the next one. */
+    private boolean ending;
+    private final Runnable foregroundCheck = new Runnable() {
+        public void run() {
+            updateForeground();
+            if (foreground) main.postDelayed(this, FOREGROUND_CHECK_MS);
+        }
+    };
+    /** The Bluetooth link to each device, logged while the service runs (registered at run time). */
+    private final BroadcastReceiver links = new BroadcastReceiver() {
+        public void onReceive(Context c, Intent i) {
+            BluetoothDevice d = i == null ? null : (BluetoothDevice) i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+            if (d == null) return;
+            boolean up = BluetoothDevice.ACTION_ACL_CONNECTED.equals(i.getAction());
+            String a = d.getAddress();
+            HLog.i("bluetooth: link to " + Redact.address(a) + (up ? " up" : " down")
+                    + (isPhone(d) ? "" : " (not a phone)")
+                    + (a != null && a.equalsIgnoreCase(Status.currentAddress) ? " (the phone in the session)" : ""));
+        }
+    };
     private final Runnable autoListen = new Runnable() {
         public void run() {
             String phone = Status.autoPhone;
@@ -91,6 +136,15 @@ public final class BridgeService extends Service {
         c.startService(i);
     }
 
+    /**
+     * Automatic start on, no phone followed: look for a paired phone that is connected already.
+     * owner: the owner asked (the switch going on); otherwise an earlier Stop on the screen holds.
+     */
+    static void look(Context c, String why, boolean owner) {
+        c.startService(new Intent(c, BridgeService.class).setAction(AUTO_LOOK).putExtra(EXTRA_WHY, why)
+                .putExtra(EXTRA_OWNER, owner));
+    }
+
     /** Whether anything of the bridge runs or waits (for the receivers: nothing running, nothing to do). */
     static boolean active() {
         return Status.current != null || Status.autoPhone != null || server.running() || reverse.running();
@@ -100,14 +154,19 @@ public final class BridgeService extends Service {
     public void onCreate() {
         super.onCreate();
         HLog.init(this);
-        HLog.i("service: created");
+        HLog.i("service: created; process " + ProcessInfo.priority());
+        IntentFilter f = new IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED);
+        f.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
+        registerReceiver(links, f);
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        ending = false;
         String action = intent == null ? null : intent.getAction();
         String address = intent == null ? null : intent.getStringExtra(EXTRA_ADDRESS);
         if (START.equals(action)) {
+            Status.ownerStopped = false;
             if (stopping) {
                 startAfterStop = true; // else the stop's end would undo it
                 HLog.i("start: once the stop in progress is done");
@@ -120,6 +179,7 @@ public final class BridgeService extends Service {
                 reverse.start(address);
             }
         } else if (STOP.equals(action)) {
+            Status.ownerStopped = true; // held until Start, the switch, or the phone's Bluetooth connecting again
             stopAll(Closing.STOPPED);
         } else if (AUTO_CONNECTED.equals(action)) {
             autoConnected(address);
@@ -136,8 +196,52 @@ public final class BridgeService extends Service {
             pause("the head unit is shutting down"); // the notice was sent already (CarEvents)
         } else if (CAR_BACK.equals(action)) {
             carBack();
+        } else if (AUTO_LOOK.equals(action)) {
+            String why = intent.getStringExtra(EXTRA_WHY);
+            lookForPhone(why == null ? "asked" : why, intent.getBooleanExtra(EXTRA_OWNER, false));
         }
+        updateForeground();
         return START_NOT_STICKY;
+    }
+
+    /**
+     * In the foreground while anything runs or waits (a listener, a call, a session, a phone
+     * followed, a goodbye going out), in the background otherwise. Main thread.
+     */
+    private void updateForeground() {
+        boolean want = !ending && (active() || stopping);
+        if (want && !foreground) {
+            try {
+                startForeground(NOTE_ID, note());
+            } catch (RuntimeException e) {
+                HLog.e("service: could not go to the foreground", e);
+                return;
+            }
+            foreground = true;
+            Status.foreground = true;
+            HLog.i("service: in the foreground (Android keeps it while the screen is closed)");
+            main.removeCallbacks(foregroundCheck);
+            main.postDelayed(foregroundCheck, FOREGROUND_CHECK_MS);
+        } else if (!want && foreground) {
+            stopForeground(true);
+            foreground = false;
+            Status.foreground = false;
+            main.removeCallbacks(foregroundCheck);
+            HLog.i("service: nothing running; back in the background");
+        }
+    }
+
+    /** The foreground service's notification: what runs, and a tap opens the test screen. */
+    private Notification note() {
+        Intent open = new Intent(this, BridgeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return new Notification.Builder(this)
+                .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+                .setContentTitle(getString(R.string.app_name))
+                .setContentText("Bluetooth link for the phone app")
+                .setContentIntent(PendingIntent.getActivity(this, 0, open, 0))
+                .setOngoing(true)
+                .setPriority(Notification.PRIORITY_LOW)
+                .build();
     }
 
     /** Start listening; call back a phone told "callBack: true" in the last Stop's goodbye. */
@@ -148,6 +252,15 @@ public final class BridgeService extends Service {
     }
 
     private void autoConnected(String address) {
+        autoConnected(address, "connected", true);
+    }
+
+    /**
+     * A paired phone's Bluetooth connected (fresh: ACL_CONNECTED, how "connected"), or was found
+     * connected already (lookForPhone). Only a fresh connection lifts the phone's own goodbye and the
+     * owner's Stop: a phone found connected is the same connection they were about.
+     */
+    private void autoConnected(String address, String how, boolean fresh) {
         if (address == null || !AutoStart.enabled(this)) {
             stopIfIdle();
             return;
@@ -159,7 +272,8 @@ public final class BridgeService extends Service {
             stopIfIdle();
             return;
         }
-        if (address.equalsIgnoreCase(Status.noCallBack)) {
+        if (fresh) Status.ownerStopped = false;
+        if (fresh && address.equalsIgnoreCase(Status.noCallBack)) {
             Status.noCallBack = null; // a new connection to the car: the phone's goodbye was for the last one
             HLog.i("call back: " + who + " connected to the car again; it may be called back again");
         }
@@ -177,8 +291,87 @@ public final class BridgeService extends Service {
             return;
         }
         Status.autoPhone = address;
+        Status.autoHint = "";
         Status.autoSinceUptime = SystemClock.elapsedRealtime();
-        waitForAndroidAuto(who + " connected");
+        if (!Status.aaUp) {
+            waitForAndroidAuto(who + " " + how);
+            return;
+        }
+        // Android Auto came up first (its event is kept, AndroidAutoEvents): no event will come now
+        Status.auto = "waiting";
+        Status.autoDetail = who + " " + how + "; Android Auto is up; listening in " + AA_SETTLE_MS / 1000 + " s";
+        HLog.i("auto: " + who + " " + how + ", Android Auto up already; listening in " + AA_SETTLE_MS / 1000 + " s");
+        listenWhy = "Android Auto up already";
+        main.removeCallbacks(autoListen);
+        main.postDelayed(autoListen, AA_SETTLE_MS);
+    }
+
+    /**
+     * Automatic start is on and no phone is followed (switched on, the screen opened after the process
+     * was ended, Android Auto up, the car back): follow a paired phone whose Bluetooth is connected
+     * already, since no ACL_CONNECTED will come for it. Android 4.4 has no public call for that; the
+     * hidden BluetoothDevice.isConnected() is tried (linkUp). Without it the screen says to turn the
+     * phone's Bluetooth off and on once.
+     */
+    private void lookForPhone(String why, boolean owner) {
+        if (!AutoStart.enabled(this) || Status.autoPhone != null) {
+            stopIfIdle();
+            return;
+        }
+        if (owner) {
+            Status.ownerStopped = false;
+        } else if (Status.ownerStopped) {
+            HLog.i("auto: " + why + ": stopped on the screen; not following a phone until Start, the switch, or its Bluetooth connecting again");
+            stopIfIdle();
+            return;
+        }
+        BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
+        Set<BluetoothDevice> bonded = null;
+        try {
+            if (a != null) bonded = a.getBondedDevices();
+        } catch (RuntimeException e) {
+            HLog.e("auto: paired devices not readable", e);
+        }
+        List<String> up = new ArrayList<String>();
+        boolean unknown = false;
+        if (bonded != null) {
+            for (BluetoothDevice d : bonded) {
+                if (!isPhone(d)) continue;
+                Boolean link = linkUp(d);
+                if (link == null) unknown = true;
+                else if (link.booleanValue()) up.add(d.getAddress());
+            }
+        }
+        if (up.size() == 1) {
+            HLog.i("auto: " + Redact.address(up.get(0)) + " is connected already (" + why + ")");
+            autoConnected(up.get(0), "is connected already", false);
+            return;
+        }
+        String hint;
+        if (up.size() > 1) {
+            hint = up.size() + " paired phones are connected; following the next one that connects";
+        } else if (unknown) {
+            hint = "this head unit cannot say which phone is connected now: turn the phone's Bluetooth off and on once";
+        } else {
+            hint = "no paired phone is connected now";
+        }
+        Status.autoHint = hint;
+        HLog.i("auto: " + why + ": " + hint);
+        stopIfIdle();
+    }
+
+    /**
+     * Whether the Bluetooth link to d is up: BluetoothDevice.isConnected(), hidden; public from
+     * Android 5.0's system API, and maybe missing on the head unit's 4.4. null when this Android
+     * cannot say. Read-only.
+     */
+    static Boolean linkUp(BluetoothDevice d) {
+        try {
+            Object r = BluetoothDevice.class.getMethod("isConnected").invoke(d);
+            return r instanceof Boolean ? (Boolean) r : null;
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     /** Listen once Android Auto is up, or when AUTO_FALLBACK_MS has passed. */
@@ -247,7 +440,7 @@ public final class BridgeService extends Service {
         String following = Status.autoPhone;
         if (following == null) {
             HLog.i("car: " + what + "; stopped");
-            stopSelf();
+            end();
             return;
         }
         Status.auto = "paused";
@@ -258,6 +451,8 @@ public final class BridgeService extends Service {
     private void carBack() {
         if ("paused".equals(Status.auto) && Status.autoPhone != null && AutoStart.enabled(this)) {
             resume("the car is on again");
+        } else if (Status.autoPhone == null && AutoStart.enabled(this)) {
+            lookForPhone("the car is on again", false); // a listener or a call runs, but no phone is followed
         } else {
             HLog.i("car: on again; nothing to resume");
             stopIfIdle();
@@ -306,6 +501,7 @@ public final class BridgeService extends Service {
     private void stopAll(final String reason) {
         main.removeCallbacks(autoListen);
         clearAuto();
+        Status.autoHint = "";
         startAfterStop = false;
         if (reason == null || Status.current == null) {
             finishStop();
@@ -333,12 +529,18 @@ public final class BridgeService extends Service {
             start(); // the listener and the call back start again once the old threads end
             return;
         }
-        stopSelf();
+        end();
     }
 
     /** Ends the service when a broadcast started it for nothing. */
     private void stopIfIdle() {
-        if (Status.autoPhone == null && !server.running() && !reverse.running()) stopSelf();
+        if (Status.autoPhone == null && !server.running() && !reverse.running()) end();
+    }
+
+    /** Ends the service (a listener thread may take a moment to finish; no foreground meanwhile). */
+    private void end() {
+        ending = true;
+        stopSelf();
     }
 
     private static void clearAuto() {
@@ -366,9 +568,17 @@ public final class BridgeService extends Service {
     @Override
     public void onDestroy() {
         main.removeCallbacks(autoListen);
+        main.removeCallbacks(foregroundCheck);
         clearAuto();
         server.stop();
         reverse.stop();
+        try {
+            unregisterReceiver(links);
+        } catch (IllegalArgumentException ignored) {
+        }
+        if (foreground) stopForeground(true);
+        foreground = false;
+        Status.foreground = false;
         HLog.i("service: destroyed");
         super.onDestroy();
     }

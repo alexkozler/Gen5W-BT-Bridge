@@ -2,7 +2,7 @@
 
 Manual tests of the Bluetooth echo proof of concept on the real car and phone. Run 1 (0.1.0, a
 NEMESIS package, 2026-12-04) passed tests 1, 2, 5 and a soak ([compatibility.md](compatibility.md));
-what is left, and what 0.2.0, 0.3.0 and 0.4.0 add, is in Run 2 below. From 0.3.0 the head unit side
+what is left, and what 0.2.0, 0.3.0, 0.4.0 and 0.4.1 add, is in Run 2 below. From 0.3.0 the head unit side
 is an HMG-API mod ([ADR 0007](decisions/0007-hmgapi-mod-only.md)). A test passes only when a run's
 logs show it.
 
@@ -34,17 +34,19 @@ logs show it.
 1. If an earlier Bridge POC (0.1.0 or 0.2.0, the NEMESIS package) is installed, uninstall it first:
    NEMESIS Manager > My Packages > Gen5W Bridge POC > Uninstall. It is the same app; removing the
    package later would remove the mod's app too.
-2. Unzip `gen5w-bridge-hmgapi-stick-0.4.0.zip` onto the top level of a USB stick, so `HMGAPI/` and
+2. Unzip `gen5w-bridge-hmgapi-stick-0.4.1.zip` onto the top level of a USB stick, so `HMGAPI/` and
    `README-BRIDGE-POC.txt` are at the root.
 3. With the car on and Android running, plug the stick in, open the HMG-API app > Check USB
    updates, and tap Gen5W Bridge POC. HMG-API warns that the author is not on its trusted list
    (expected: the key is this project's own).
-4. Back on HMG-API's main screen, tap **Apply changes**. Restart the head unit if HMG-API asks.
+4. Back on HMG-API's main screen, tap **Apply changes**. Then restart the head unit once, even if
+   HMG-API does not ask: HMG-API sets up its Android Auto events when Android Auto's app starts, and
+   0.4.0 got none in a session without a restart (open question 23).
 5. Open the **Bridge POC** tile in the app menu.
 
 **Phone:**
 
-1. Copy `bridge-poc-phone-0.4.0.apk` to the phone and install it (it updates an earlier one in
+1. Copy `bridge-poc-phone-0.4.1.apk` to the phone and install it (it updates an earlier one in
    place). Allow installing from that source when Android asks.
 2. Open **Bridge POC** and allow **Nearby devices**.
 3. **Choose car**, and pick the car's entry from the paired devices.
@@ -58,8 +60,9 @@ Leave **Stay connected** off on the phone for tests 1 to 9; Run 2 step 9 tests i
   Refresh probe, Save to USB, Close screen.
 - Head unit, right side: `SERVER` (stopped, waiting, registering, listening, connected, failed),
   `SESSION` (the current connection, its direction and request count), `AUTO`, `REVERSE`,
-  `CALLBACK` (whom the head unit will call back, and a phone that said it should not), the probe
-  (Bluetooth, HMG-API, the car's services), and the log.
+  `CALLBACK` (whom the head unit will call back, and a phone that said it should not), `PROCESS`
+  (whether the service runs in the foreground, and the process's priority), the probe (the
+  process, Bluetooth, HMG-API, the car's services), and the log.
 - Phone: Choose car / Connect / Disconnect; Hello / Ping x20 / Soak 5 min / Stop; Listen (car
   connects) / Note… / TCP test / Share log; Stay connected. Note… writes a marker (Android Auto off,
   wired, wireless, call started, and so on) into the log. The status area shows the last hello and
@@ -193,9 +196,11 @@ With Android Auto running (wired, then wireless) and a soak running:
 
 - **PASS:** the app and its tile are gone, and everything works as in the baseline.
 
-## Run 2 (0.4.0)
+## Run 2 (0.4.1)
 
-0.3.0 never went to the car; run 2 uses 0.4.0. What changed since run 1:
+0.3.0 never went to the car. A first part of run 2 used 0.4.0 (2026-12-04, short soaks): the head
+unit app's process was ended within seconds of its screen closing, and no Android Auto event
+arrived ([compatibility.md](compatibility.md)). Run 2 goes on with 0.4.1. What changed since run 1:
 
 - 0.2.0 (never run on the car): a failed connect is tried again by itself (4 tries on the phone, 3
   from the head unit, about 1, 2 and 4 s apart); a session closed by the other side says so instead
@@ -211,10 +216,24 @@ With Android Auto running (wired, then wireless) and a soak running:
   is back (Android Auto up, unparked, woken, Start after Stop); Disconnect on the phone tells the head
   unit not to call back; a heartbeat notices a link that died silently (the phone pings a quiet link
   every 15 s; the head unit cuts one silent for 45 s); one session at a time on each side.
+- 0.4.1: the head unit's service runs in the foreground while it does anything, so that it lives on
+  with its screen closed; Save to USB adds `system.txt` (the head unit's own log lines about the
+  app); the log notes the screen closing, the process's priority after it, and the Bluetooth link
+  to each device; switching Automatic start on follows a phone that is connected already, if the
+  head unit can tell ([ADR 0005](decisions/0005-head-unit-starts-with-the-phone.md)). The phone app
+  changed only its version.
 
 Install as above (uninstall the NEMESIS package first). On the phone, press **Note…** whenever
 something changes in the car (Android Auto started, wired or wireless, a call starts or ends, the
 car turned off). Run 1 could not tell which Android Auto mode ran when; the notes fix that.
+
+**First, the screen closed** (what 0.4.1 is for): Start listening, Connect from the phone, **Soak 5
+min**, then **Close screen** on the head unit and go to Android Auto. Expect the soak to run on, and
+in the head unit's log `screen closed; foreground service yes`, then `screen closed 5 s ago: process
+still running, oom_adj …` and the same 30 s later. Open the tile again: the `APP` line keeps the
+same instance id. Repeat with the Home button instead of Close screen. Note whether a notification
+or a Bluetooth icon for Bridge POC shows anywhere on the head unit. If the session ends anyway,
+**Save to USB** at once and keep `system.txt`: it says what ended the app.
 
 0. **At home first (optional):** on a PC on the phone's Wi-Fi, run
    `sh tools/mock-server/run.sh serve --bind <the PC's address> --close-after 30`, then the phone's
@@ -237,7 +256,10 @@ car turned off). Run 1 could not tell which Android Auto mode ran when; the note
    report's `[Car services]` section lists the car's own `com.hkmc.*` system services by name (nothing
    is called).
 5. **Automatic start** ([ADR 0005](decisions/0005-head-unit-starts-with-the-phone.md)):
-   1. Head unit: switch **Automatic start** on. `AUTO` says it is waiting for a paired phone.
+   1. Head unit: switch **Automatic start** on while the phone's Bluetooth is connected to the car.
+      Expect either `auto: … is connected already (automatic start switched on)` and the usual wait
+      for Android Auto, or `AUTO` saying this head unit cannot say which phone is connected (the
+      probe's `[Bonded devices]` then shows `link not known`): then go on with 2.
    2. Android Auto not running: turn the phone's Bluetooth off, wait 10 s, turn it on. The car
       reconnects to it. Within a few seconds the log says `auto: … connected; listening once Android
       Auto is up, or in 60 s`; 60 s later `auto: listening now for … (no Android Auto event in 60 s)`
@@ -283,7 +305,7 @@ car turned off). Run 1 could not tell which Android Auto mode ran when; the note
 7. **Without calls and media** (open question 8b): in the phone's Bluetooth settings for the car,
    turn off Phone calls and Media audio (and Android Auto), then **Connect** from Bridge POC with the
    head unit listening. Note whether it connects. Turn them back on afterwards.
-8. Test 9 (remove the mod) last, only if you want to; otherwise keep 0.4.0 installed, with
+8. Test 9 (remove the mod) last, only if you want to; otherwise keep 0.4.1 installed, with
    Automatic start off unless it behaved well.
 9. **Stay connected** ([ADR 0008](decisions/0008-reconnect-policy.md); Automatic start on, Android
    Auto running, the phone app in front). Press **Note…** at each change.
@@ -326,7 +348,7 @@ car turned off). Run 1 could not tell which Android Auto mode ran when; the note
 | Wireless disconnect/reconnect | 4 (extra); the bridge's own reconnect: run 2 step 9 |
 | Ignition off / sleep / QuickBoot | 7; run 2 step 6 (parked, shutdown, call back) |
 | Phone app killed / phone reboot | 8 (killed); reboot not covered in Phase 1 |
-| HU app killed / bridge crashes | 8 (Stop); a real crash is not provoked |
+| HU app killed / bridge crashes | 8 (Stop); run 2 "the screen closed" (0.4.0 was ended by Android); a real crash is not provoked |
 | Bluetooth disabled / permissions revoked | 7 (Bluetooth off) |
 | Malformed/oversized input | Covered on the PC by `tests/core.sh`; not sent on the car |
 | Disable/uninstall | 9 |
@@ -344,7 +366,7 @@ Copy for each session into `logs/` (ignored by git).
 Date / time:
 Head unit software:            HMG-API:          NEMESIS (if installed):
 Phone model / Android / AA app:
-Bridge POC: head unit 0.4.0 (HMG-API mod), phone 0.4.0
+Bridge POC: head unit 0.4.1 (HMG-API mod), phone 0.4.1
 Stay connected (phone): off | on
 Role: head unit listens | phone listens
 Automatic start: off | on

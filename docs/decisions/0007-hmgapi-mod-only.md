@@ -51,7 +51,9 @@ From HMG-API's documents and source at `ea8a1232` (main, 2026-12-04; release 1.1
   - its APK and a tile in the app menu;
   - `save-usb`, a root script that starts only when the app asks (through `hmgapid`) and copies
     the files the app staged to `BRIDGE/<time>/` on a mounted stick, after checking the stick and
-    the folder name, plain files only;
+    the folder name, plain files only; from 0.4.1 it also writes `system.txt` there, the lines of
+    the head unit's own logs (logcat, the kernel's) that name the app, to learn what ends its
+    process;
   - Android Auto's connect events: automatic start listens once Android Auto is up (then 5 s), or
     60 s after the phone connected if no event comes, instead of a fixed 30 s
     ([ADR 0005](0005-head-unit-starts-with-the-phone.md));

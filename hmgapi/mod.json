@@ -1,7 +1,7 @@
 {
   "id": "gen5w-bridge",
   "name": "Gen5W Bridge POC",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "hmgapi": ">=1.1.0",
   "authors": ["alexkozler"],
   "description": "Test for a Bluetooth link to a phone app: answers ping over its own secure Bluetooth service, and tells the phone before the car turns off. Reads no car data, sends no commands.",

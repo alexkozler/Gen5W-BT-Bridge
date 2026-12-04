@@ -13,6 +13,8 @@ final class Status {
     /** This app process's server run; a new one means the process was restarted. */
     static final String INSTANCE = EchoHandler.randomId();
     static final long PROCESS_START_UPTIME = android.os.SystemClock.elapsedRealtime();
+    /** The service runs in the foreground (0.4.1): Android keeps the process while the screen is closed. */
+    static volatile boolean foreground;
 
     // the listener (phone connects to the head unit)
     static volatile String server = "stopped";
@@ -26,6 +28,13 @@ final class Status {
     static volatile long autoSinceUptime;
     static volatile String auto = "off";
     static volatile String autoDetail = "";
+    /** With no phone followed: what the last look for a phone already connected found ("" none yet). */
+    static volatile String autoHint = "";
+    /**
+     * The owner pressed Stop (or switched automatic start off): no look for a phone connected already
+     * until Start, the switch going on, or a phone's Bluetooth connecting again. In memory only.
+     */
+    static volatile boolean ownerStopped;
     /** Android Auto is connected (HMG-API's events; only known with automatic start on). */
     static volatile boolean aaUp;
 

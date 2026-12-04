@@ -95,7 +95,7 @@ Result:
 
 ```json
 {"protocol":"0.3",
- "server":{"name":"Gen5W Bridge POC (head unit)","version":"0.4.0","platform":"android-19"},
+ "server":{"name":"Gen5W Bridge POC (head unit)","version":"0.4.1","platform":"android-19"},
  "instance":"3f9a0c1d2b4e5f60","connection":"a1b2c3d4e5f60718",
  "transport":"rfcomm","auth":"none",
  "methods":["bridge.hello","bridge.ping"],

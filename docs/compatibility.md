@@ -8,10 +8,11 @@ A row turns into "works" only with a dated test-plan run that shows it.
 | Item | Built for | Checked |
 | --- | --- | --- |
 | Android | 4.4.2, API 19 (minSdk = targetSdk = 19) | APK verified for API 19 by apksig; ran on the car 2026-12-04 |
-| Install | From 0.3.0: an HMG-API mod, HMG-API 1.1.0 or later; NEMESIS not needed ([ADR 0007](decisions/0007-hmgapi-mod-only.md)) | `mod.json` checked by `tests/check_mod.py`, signature verified by `tools/modsign`; not installed on the car yet. 0.1.0 (a NEMESIS package) installed and launched from NEMESIS 2026-12-04 |
-| HMG-API | The daemon (`whoami`, starting the mod's `save-usb` service), projection events, car events (`parked`, `unparked`, `shutdown`, `wake`). HMG-API's map for this car (Ioniq 5, US, 260903) is unchecked upstream | Installed on the car (`/data/hmgapi` exists, 2026-12-04), version not recorded; run 2 checks each use |
+| Install | From 0.3.0: an HMG-API mod, HMG-API 1.1.0 or later; NEMESIS not needed ([ADR 0007](decisions/0007-hmgapi-mod-only.md)) | `mod.json` checked by `tests/check_mod.py`, signature verified by `tools/modsign`. **0.4.0 installed through HMG-API and opened from its tile, 2026-12-04**; Save to USB through the mod's `save-usb` service worked. 0.1.0 (a NEMESIS package) installed and launched from NEMESIS 2026-12-04 |
+| HMG-API | The daemon (`whoami`, starting the mod's `save-usb` service), projection events, car events (`parked`, `unparked`, `shutdown`, `wake`). HMG-API's map for this car (Ioniq 5, US, 260903) is unchecked upstream | Installed on the car, version not recorded. The daemon answers the app (`whoami`) and starts `save-usb` (0.4.0, 2026-12-04). No projection event arrived in a session without a restart after the install (open question 23); car events not seen yet |
 | Permission | `android.permission.BLUETOOTH` only | `tests/check_hu_scope.sh` |
-| Starting by itself | Only with Automatic start switched on (from 0.2.0): with the phone's Bluetooth connection, never at boot; from 0.3.0 once Android Auto is up, or after 60 s | Not run on the car yet |
+| Starting by itself | Only with Automatic start switched on (from 0.2.0): with the phone's Bluetooth connection, never at boot; from 0.3.0 once Android Auto is up, or after 60 s; from 0.4.1 also a phone connected already, if the head unit can tell | 0.4.0, 2026-12-04: `ACL_CONNECTED` arrives for the phone and it is followed; the listen 60 s later was not reached before the last save |
+| Staying alive with its screen closed | From 0.4.1: a foreground service (with a notification) while anything runs | 0.4.0 (no foreground service): **the process was ended within seconds of the screen closing**, three times in 17 minutes, sessions and listener with it (2026-12-04). 0.4.1 not run yet |
 | Stopping with the car | From 0.3.0: on HMG-API's `shutdown` and `parked` events, after telling the phone (`bridge.closing`) | The head unit side's goodbye is covered by `tests/core.sh`; the phone's handling is not run yet (at home: the PC mock server's `--close-after`); not run on the car yet |
 | Calling the phone back | From 0.4.0: when it starts listening with Automatic start, when the car is unparked or woken, and on Start after Stop; never a phone that said goodbye itself ([ADR 0008](decisions/0008-reconnect-policy.md)) | The goodbye, call-back hint and heartbeat are covered by `tests/core.sh` and a PC run of the mock server; not run on the car yet |
 | Bluetooth API | Stock `BluetoothAdapter`, secure RFCOMM | **Works on Gen5W**, both roles (2026-12-04): the service record registers, the phone connects in, the head unit connects out |
@@ -51,7 +52,7 @@ Copy into the test log ([test-plan.md](test-plan.md)); keep the log private.
 | Phone Android version and security patch | Android 17 (API 37); patch not recorded |
 | Android Auto app version | Not recorded |
 | Wireless Android Auto enabled on the car (yes/no) | Yes (owner reports wireless Android Auto used) |
-| Bridge POC versions (head unit / phone) | 0.1.0 / 0.1.0 |
+| Bridge POC versions (head unit / phone) | 0.1.0 / 0.1.0 (run 1); 0.4.0 / 0.4.0 (run 2, first part) |
 
 Fill the blanks at the next run.
 
@@ -75,3 +76,18 @@ Run 1, 2026-12-04, head unit 0.1.0 and phone 0.1.0. The run's logs stay private;
 | HU app stopped | 8 | Seen once outside a soak: the phone noticed at once (within the precision of matching the two clocks) |
 | Uninstall | 9 | NOT TESTED |
 | Everything else in section 15 | – | NOT APPLICABLE in Phase 1 (see [test-plan.md](test-plan.md)) |
+
+Run 2, first part, 2026-12-04, head unit 0.4.0 (the HMG-API mod) and phone 0.4.0, short soaks and
+no full 5 minutes, Android Auto mode not noted, the head unit not restarted after installing the
+mod. Logs private.
+
+| What | Result |
+| --- | --- |
+| Install through HMG-API, the tile, Save to USB through `save-usb` | Works |
+| Phone connects in, head unit connects out, `bridge.hello` (260 to 400 ms), pings | Works; no failed ping in any session that stayed up. A first connect try sometimes fails and the second works, as in run 1; the retries cover it |
+| The phone's Disconnect (`bridge.closing` `user`) | Works: the head unit hangs up, notes "said goodbye: not called back", and lifts that when the phone connects again by itself |
+| Heartbeat | Declared and announced (`idle cut 45 s`); no silent drop happened to test it |
+| The head unit app with its screen closed | **FAIL (0.4.0):** the process was ended within seconds, three times, with no stop in its log: sessions dropped and connects found nothing listening. Fixed in 0.4.1 by a foreground service, to be checked |
+| Two drops with the head unit app still running | Both sides saw the other hang up, no goodbye. Cause not known; 0.4.1 logs the Bluetooth link so the next one can be told apart |
+| Automatic start | The phone's `ACL_CONNECTED` arrived and was followed. Switched on while the phone was already connected, it waited for a new connection (0.4.1 looks for a phone connected already). No `aa_connected` arrived, so it would have listened only after the 60 s fallback; the last save came before that |
+| Stay connected, call back, car events | NOT TESTED yet |

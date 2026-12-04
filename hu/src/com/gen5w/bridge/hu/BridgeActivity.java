@@ -28,6 +28,11 @@ import java.util.Set;
  * The test screen (1280 x 480 dp on the Ioniq 5's head unit): buttons on the left; status, the
  * Bluetooth probe and the log on the right, refreshed every second while the screen is shown.
  * All Bluetooth and file work runs off the screen's thread.
+ *
+ * A research tool only: the bridge itself runs in BridgeService and must work with this screen
+ * closed (the goal is a head unit side with no screen at all). It logs when it is shown and closed,
+ * and the process's priority 5 and 30 s after it closed (0.4.1: car run 2 found the process ended
+ * within seconds of the screen closing).
  */
 public final class BridgeActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -35,6 +40,8 @@ public final class BridgeActivity extends Activity {
     private Button autoButton;
     private volatile String probe = "(probing...)";
     private boolean shown;
+    /** The screen's look for a phone connected already: once per process (it was ended and started again). */
+    private static boolean looked;
 
     private final Runnable tick = new Runnable() {
         public void run() {
@@ -109,6 +116,25 @@ public final class BridgeActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
         setContentView(root);
         refreshProbe();
+        if (!looked && AutoStart.enabled(this) && Status.autoPhone == null) {
+            // e.g. the process was ended and this screen started it again: no phone followed any more
+            looked = true;
+            BridgeService.look(this, "the screen was opened", false);
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        HLog.i("screen: shown; process " + ProcessInfo.priority());
+    }
+
+    @Override
+    protected void onStop() {
+        String what = isFinishing() ? "screen closed" : "screen hidden (another screen in front)";
+        HLog.i(what + "; foreground service " + (Status.foreground ? "yes" : "no"));
+        ProcessInfo.logLater(what);
+        super.onStop();
     }
 
     @Override
@@ -208,7 +234,8 @@ public final class BridgeActivity extends Activity {
         AutoStart.setEnabled(this, on);
         HLog.i("screen: automatic start " + (on ? "on" : "off"));
         if (on) {
-            Toast.makeText(this, "On from the next time a paired phone connects to the car", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "On: a paired phone connected now is followed if the head unit can tell (see AUTO)", Toast.LENGTH_LONG).show();
+            BridgeService.look(this, "automatic start switched on", true);
         } else {
             BridgeService.send(this, BridgeService.STOP, null);
         }

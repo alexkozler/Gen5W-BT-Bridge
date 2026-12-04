@@ -61,7 +61,7 @@ public final class MockServer {
 
     static void serve(String bind, int port, final int closeAfter, final String closeReason) throws IOException {
         final String instance = EchoHandler.randomId();
-        final EchoHandler.ServerInfo info = new EchoHandler.ServerInfo("Gen5W Bridge mock server", "0.4.0", "pc", "tcp");
+        final EchoHandler.ServerInfo info = new EchoHandler.ServerInfo("Gen5W Bridge mock server", "0.4.1", "pc", "tcp");
         ServerSocket ss = new ServerSocket(port, 4, InetAddress.getByName(bind));
         System.out.println("mock server: protocol " + Protocol.VERSION + " on " + bind + ":" + ss.getLocalPort() + ", instance " + instance);
         while (true) {
