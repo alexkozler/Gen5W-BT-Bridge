@@ -29,6 +29,7 @@ final class RfcommServer {
 
     private Thread thread;
     private volatile boolean stopping;
+    private boolean restart; // guarded by this: start() came while the last loop was stopping
     private volatile BluetoothServerSocket listener;
     private volatile BluetoothSocket socket;
 
@@ -37,11 +38,25 @@ final class RfcommServer {
     }
 
     synchronized void start() {
-        if (running()) return;
+        if (running()) {
+            if (stopping) restart = true; // the ending loop starts a new one (Stop, then Start at once)
+            return;
+        }
+        begin();
+    }
+
+    private void begin() { // caller holds this
         stopping = false;
         thread = new Thread("bridge-rfcomm-server") {
             public void run() {
                 loop();
+                synchronized (RfcommServer.this) {
+                    if (restart) {
+                        restart = false;
+                        HLog.i("server: starting again");
+                        begin();
+                    }
+                }
             }
         };
         thread.start();
@@ -49,6 +64,7 @@ final class RfcommServer {
 
     /** Stops listening and ends a connected session. Does not block (closing the sockets unblocks the thread). */
     synchronized void stop() {
+        restart = false;
         if (thread == null) return;
         stopping = true;
         Status.server = "stopping";

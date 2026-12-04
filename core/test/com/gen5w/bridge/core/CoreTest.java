@@ -29,7 +29,7 @@ public final class CoreTest {
         String fixtures = args.length > 0 ? args[0] : "protocol/fixtures";
         json();
         frames();
-        fixtures(fixtures + "/echo-0.2.jsonl");
+        fixtures(fixtures + "/echo-0.3.jsonl");
         sessionBasics();
         concurrency();
         oversizeOverSession();
@@ -37,6 +37,10 @@ public final class CoreTest {
         badFramesHangUp();
         timeoutsAndClose();
         closing();
+        clientGoodbye();
+        idleCut();
+        helloDeadline();
+        heartbeat();
         tcp();
         redact();
         pingStats();
@@ -455,7 +459,7 @@ public final class CoreTest {
         // a client that hangs up when told: the server stops waiting at once and says why it ended
         final ServerSession[] srv = new ServerSession[1];
         Connection c = serve(fixtureHandler(), FAST, srv);
-        final Object[] note = new Object[3];
+        final Object[] note = new Object[4];
         final ClientSession[] self = new ClientSession[1];
         final String[] why = new String[1];
         ClientSession s = new ClientSession(c, Protocol.MAX_FRAME_BYTES, new ClientSession.Listener() {
@@ -463,6 +467,7 @@ public final class CoreTest {
                 note[0] = method;
                 note[1] = Closing.describe(params);
                 note[2] = Long.valueOf(Closing.closeInMs(params));
+                note[3] = Boolean.valueOf(Closing.callBack(params));
                 if (Closing.METHOD.equals(method)) self[0].close();
             }
 
@@ -474,13 +479,14 @@ public final class CoreTest {
         s.start();
         s.call("bridge.hello", Json.obj("protocol", Protocol.VERSION), 2000);
         long t0 = System.nanoTime();
-        boolean hungUp = srv[0].closeGracefully(Closing.SHUTDOWN, 2000);
+        boolean hungUp = srv[0].closeGracefully(Closing.SHUTDOWN, 2000, false);
         long ms = (System.nanoTime() - t0) / 1000000L;
         check(hungUp, "closing: the client hung up when told");
         check(ms < 1500, "closing: no wait past the hang-up (" + ms + " ms)");
         eq(Closing.METHOD, note[0], "closing: notice method");
         eq("the head unit is shutting down", note[1], "closing: reason in words");
         eq(Long.valueOf(2000), note[2], "closing: closeInMs");
+        eq(Boolean.FALSE, note[3], "closing: shutdown says no call back");
         eq(StreamConnection.CLOSED_HERE + " (shutdown), after the other side hung up as asked", srv[0].endReason(),
                 "closing: server's end reason");
         Thread.sleep(50);
@@ -491,7 +497,7 @@ public final class CoreTest {
         ClientSession s2 = client(serve(fixtureHandler(), FAST, srv2));
         s2.call("bridge.hello", Json.obj("protocol", "0.1"), 2000);
         t0 = System.nanoTime();
-        boolean hung2 = srv2[0].closeGracefully(Closing.PARKED, 200);
+        boolean hung2 = srv2[0].closeGracefully(Closing.PARKED, 200, true);
         ms = (System.nanoTime() - t0) / 1000000L;
         check(!hung2, "closing: a client that stays is closed anyway");
         check(ms >= 190 && ms < 2000, "closing: after the time given (" + ms + " ms)");
@@ -500,20 +506,283 @@ public final class CoreTest {
                 "closing: end reason when the client stayed");
         Thread.sleep(50);
         check(s2.isClosed(), "closing: the staying client sees the end");
-        check(!srv2[0].closeGracefully(Closing.STOPPED, 100), "closing: nothing sent after the end");
+        check(!srv2[0].closeGracefully(Closing.STOPPED, 100, true), "closing: nothing sent after the end");
         check(!srv2[0].sendNotification("bridge.x", null), "closing: no notification after the end");
 
         // what the phone shows
         eq("the car is parked", Closing.describe(Json.obj("reason", Closing.PARKED)), "closing: parked in words");
         eq("the bridge was stopped on the head unit", Closing.describe(Json.obj("reason", Closing.STOPPED)), "closing: stopped in words");
-        eq("the head unit is closing the link (fire_drill)", Closing.describe(Json.obj("reason", "fire_drill")), "closing: other reason");
-        eq("the head unit is closing the link (arff)", Closing.describe(Json.obj("reason", "Car Off!\n")), "closing: reason cleaned");
-        eq("the head unit is closing the link (no reason given)", Closing.describe(Json.obj("reason", "‮!!")), "closing: nothing left");
-        eq("the head unit is closing the link", Closing.describe(Json.obj("reason", Long.valueOf(3))), "closing: reason not a string");
-        eq("the head unit is closing the link", Closing.describe(null), "closing: no params");
+        eq("disconnected on the phone", Closing.describe(Json.obj("reason", Closing.USER)), "closing: user in words");
+        eq("the other side is closing the link (fire_drill)", Closing.describe(Json.obj("reason", "fire_drill")), "closing: other reason");
+        eq("the other side is closing the link (arff)", Closing.describe(Json.obj("reason", "Car Off!\n")), "closing: reason cleaned");
+        eq("the other side is closing the link (no reason given)", Closing.describe(Json.obj("reason", "‮!!")), "closing: nothing left");
+        eq("the other side is closing the link", Closing.describe(Json.obj("reason", Long.valueOf(3))), "closing: reason not a string");
+        eq("the other side is closing the link", Closing.describe(null), "closing: no params");
+        eq("arff", Closing.reason(Json.obj("reason", "Car Off!\n")), "closing: reason word cleaned");
+        eq("", Closing.reason(null), "closing: no reason word");
+        // the call-back hint
+        check(Closing.callBackFor(Closing.PARKED) && Closing.callBackFor(Closing.STOPPED), "closing: parked and stopped call back");
+        check(!Closing.callBackFor(Closing.SHUTDOWN) && !Closing.callBackFor(Closing.USER), "closing: shutdown and user do not");
+        check(Closing.callBack(Closing.params(Closing.PARKED, 1000, true)), "closing: callBack true read");
+        check(!Closing.callBack(Closing.params(Closing.PARKED, 1000, false)), "closing: callBack false read");
+        check(!Closing.callBack(Json.obj("reason", Closing.PARKED, "closeInMs", Long.valueOf(1000))), "closing: a 0.2 notice has no call back");
+        check(!Closing.callBack(Json.obj("callBack", "true")), "closing: callBack as a string is not true");
+        check(!Closing.callBack(null), "closing: no params, no call back");
         eq(Long.valueOf(-1), Long.valueOf(Closing.closeInMs(Json.obj("closeInMs", Long.valueOf(-5)))), "closing: negative time");
         eq(Long.valueOf(-1), Long.valueOf(Closing.closeInMs(Json.obj("closeInMs", "1000"))), "closing: time as a string");
         eq(Long.valueOf(-1), Long.valueOf(Closing.closeInMs(Json.obj())), "closing: no time");
+    }
+
+    /** The client's own goodbye (0.3): the server hangs up at once and keeps what it said. */
+    static void clientGoodbye() throws Exception {
+        final ServerSession[] srv = new ServerSession[1];
+        final String[] why = new String[1];
+        ClientSession s = new ClientSession(serve(fixtureHandler(), FAST, srv), Protocol.MAX_FRAME_BYTES, new ClientSession.Listener() {
+            public void onNotification(String method, Map<String, Object> params) {}
+
+            public void onClosed(String w) {
+                why[0] = w;
+            }
+        });
+        s.start();
+        s.call("bridge.hello", Json.obj("protocol", Protocol.VERSION), 2000);
+        long t0 = System.nanoTime();
+        boolean hungUp = s.closeGracefully(Closing.USER, 2000, false);
+        long ms = (System.nanoTime() - t0) / 1000000L;
+        check(hungUp, "client goodbye: the server hung up when told");
+        check(ms < 1500, "client goodbye: no wait past the hang-up (" + ms + " ms)");
+        check(srv[0].awaitEnd(2000), "client goodbye: the server session ended");
+        eq(ServerSession.GOODBYE_FROM_PEER + "disconnected on the phone", srv[0].endReason(), "client goodbye: server's end reason");
+        eq(Closing.USER, Closing.reason(srv[0].peerGoodbye()), "client goodbye: server kept the reason");
+        check(!Closing.callBack(srv[0].peerGoodbye()), "client goodbye: server kept 'no call back'");
+        check(s.awaitEnd(1000), "client goodbye: the client's reader ended");
+        eq(StreamConnection.CLOSED_HERE + " (user), after the other side hung up as asked", why[0], "client goodbye: client's end reason");
+        check(!s.closeGracefully(Closing.USER, 100, false), "client goodbye: nothing to say after the end");
+
+        // a server that stays (here: one that reads and never answers) is closed when the time is up
+        Connection[] p = Loopback.pair(64 * 1024);
+        final String[] why2 = new String[1];
+        ClientSession s2 = new ClientSession(p[0], Protocol.MAX_FRAME_BYTES, new ClientSession.Listener() {
+            public void onNotification(String method, Map<String, Object> params) {}
+
+            public void onClosed(String w) {
+                why2[0] = w;
+            }
+        });
+        s2.start();
+        t0 = System.nanoTime();
+        boolean hung2 = s2.closeGracefully(Closing.USER, 200, false);
+        ms = (System.nanoTime() - t0) / 1000000L;
+        check(!hung2, "client goodbye: a server that stays is closed anyway");
+        check(ms >= 190 && ms < 2000, "client goodbye: after the time given (" + ms + " ms)");
+        FrameReader in = new FrameReader(p[1].in(), Protocol.MAX_FRAME_BYTES);
+        Rpc.Message m = Rpc.parse(in.read());
+        eq(Closing.METHOD, m.method, "client goodbye: the notice on the wire");
+        check(m.kind == Rpc.KIND_NOTIFICATION, "client goodbye: sent as a notification");
+        eq(Boolean.FALSE, m.params.get("callBack"), "client goodbye: callBack on the wire");
+        check(s2.awaitEnd(1000), "client goodbye: the staying case ends");
+        eq(StreamConnection.CLOSED_HERE + " (user)", why2[0], "client goodbye: end reason when the server stayed");
+        p[1].close();
+
+        // a 0.2 server ignores client notifications: a goodbye there is harmless (here: answered by
+        // nothing, the session goes on until closed)
+        ClientSession s3 = client(serve(fixtureHandler(), FAST, null));
+        s3.sendNotification("bridge.something", Json.obj());
+        Object r = s3.call("bridge.ping", Json.obj("seq", Long.valueOf(1)), 2000);
+        check(r != null, "client goodbye: other client notifications are still ignored");
+        s3.close();
+    }
+
+    /** A handler whose hello announces a short idle cut, so the test runs in well under a second. */
+    static Handler shortIdle(final long ms) {
+        final EchoHandler echo = fixtureHandler();
+        return new Handler() {
+            public Object handle(String method, Map<String, Object> params) throws RpcException {
+                Object r = echo.handle(method, params);
+                if ("bridge.hello".equals(method) && params.containsKey("heartbeatMs")) Json.asObject(r).put("idleTimeoutMs", Long.valueOf(ms));
+                return r;
+            }
+        };
+    }
+
+    /** The server cuts a quiet session only when the client declared a heartbeat. */
+    static void idleCut() throws Exception {
+        eq(Long.valueOf(45000), Long.valueOf(Heartbeat.idleTimeoutMs(Heartbeat.DEFAULT_MS)), "idle cut: three beats of 15 s");
+
+        // declared, then quiet: cut after the idle time
+        final ServerSession[] srv = new ServerSession[1];
+        ClientSession s = client(serve(shortIdle(300), FAST, srv));
+        Map<String, Object> hello = Json.asObject(s.call("bridge.hello", Json.obj("heartbeatMs", Long.valueOf(1000)), 2000));
+        eq(Long.valueOf(300), hello.get("idleTimeoutMs"), "idle cut: announced in hello");
+        eq(Long.valueOf(300), Long.valueOf(srv[0].idleTimeoutMs()), "idle cut: in force");
+        long t0 = System.nanoTime();
+        check(srv[0].awaitEnd(3000), "idle cut: a quiet session is cut");
+        long ms = (System.nanoTime() - t0) / 1000000L;
+        check(ms >= 250 && ms < 2000, "idle cut: after about the idle time (" + ms + " ms)");
+        check(srv[0].endReason().startsWith(StreamConnection.CLOSED_HERE + " (heartbeat missed: nothing from the other side in "),
+                "idle cut: end reason says why (" + srv[0].endReason() + ")");
+        check(srv[0].peerGoodbye() == null, "idle cut: no goodbye recorded");
+        Thread.sleep(50);
+        check(s.isClosed(), "idle cut: the client sees the end");
+
+        // declared, then busy: frames keep it open
+        final ServerSession[] srv2 = new ServerSession[1];
+        ClientSession s2 = client(serve(shortIdle(300), FAST, srv2));
+        s2.call("bridge.hello", Json.obj("heartbeatMs", Long.valueOf(1000)), 2000);
+        for (int i = 0; i < 10; i++) {
+            Thread.sleep(100);
+            s2.call("bridge.ping", null, 2000);
+        }
+        check(!s2.isClosed() && srv2[0].endReason().length() == 0, "idle cut: a session that talks stays open");
+        // a later hello without a heartbeat turns the cut off
+        s2.call("bridge.hello", null, 2000);
+        eq(Long.valueOf(0), Long.valueOf(srv2[0].idleTimeoutMs()), "idle cut: off after a hello without heartbeat");
+        Thread.sleep(600);
+        check(!s2.isClosed(), "idle cut: off means off");
+        s2.close();
+
+        // never declared (a 0.1 or 0.2 client): never cut
+        final ServerSession[] srv3 = new ServerSession[1];
+        ClientSession s3 = client(serve(shortIdle(300), FAST, srv3));
+        s3.call("bridge.hello", Json.obj("protocol", "0.2"), 2000);
+        eq(Long.valueOf(0), Long.valueOf(srv3[0].idleTimeoutMs()), "idle cut: none without a heartbeat");
+        Thread.sleep(600);
+        check(!s3.isClosed(), "idle cut: an old client is never cut for being quiet");
+        s3.close();
+    }
+
+    /** A connection that never completes bridge.hello is cut, so it cannot hold the only session. */
+    static void helloDeadline() throws Exception {
+        eq(Long.valueOf(10000), Long.valueOf(Protocol.HELLO_TIMEOUT_MS), "hello deadline: 10 s");
+        // silent: cut after the deadline
+        Connection[] p = Loopback.pair(64 * 1024);
+        final ServerSession srv = new ServerSession(p[0], fixtureHandler(), FAST, Protocol.MAX_FRAME_BYTES, null);
+        srv.setHelloTimeoutMs(200);
+        Thread t = new Thread("test-server") {
+            public void run() {
+                srv.run();
+            }
+        };
+        t.setDaemon(true);
+        long t0 = System.nanoTime();
+        t.start();
+        check(srv.awaitEnd(3000), "hello deadline: a silent connection is cut");
+        long ms = (System.nanoTime() - t0) / 1000000L;
+        check(ms >= 150 && ms < 2000, "hello deadline: after about the deadline (" + ms + " ms)");
+        eq(StreamConnection.CLOSED_HERE + " (no bridge.hello in 200 ms)", srv.endReason(), "hello deadline: end reason");
+        check(srv.isEnded(), "hello deadline: isEnded");
+        p[1].close();
+
+        // pings without a hello do not count
+        Connection[] q = Loopback.pair(64 * 1024);
+        final ServerSession srv2 = new ServerSession(q[0], fixtureHandler(), FAST, Protocol.MAX_FRAME_BYTES, null);
+        srv2.setHelloTimeoutMs(300);
+        Thread t2 = new Thread("test-server") {
+            public void run() {
+                srv2.run();
+            }
+        };
+        t2.setDaemon(true);
+        t2.start();
+        ClientSession c2 = client(q[1]);
+        for (int i = 0; i < 3; i++) c2.call("bridge.ping", null, 2000);
+        check(srv2.awaitEnd(3000), "hello deadline: pings alone do not meet it");
+        c2.close();
+
+        // a hello in time: no cut (and no idle cut without a heartbeat)
+        Connection[] r = Loopback.pair(64 * 1024);
+        final ServerSession srv3 = new ServerSession(r[0], fixtureHandler(), FAST, Protocol.MAX_FRAME_BYTES, null);
+        srv3.setHelloTimeoutMs(200);
+        Thread t3 = new Thread("test-server") {
+            public void run() {
+                srv3.run();
+            }
+        };
+        t3.setDaemon(true);
+        t3.start();
+        ClientSession c3 = client(r[1]);
+        c3.call("bridge.hello", Json.obj("protocol", Protocol.VERSION), 2000);
+        Thread.sleep(500);
+        check(!srv3.isEnded() && !c3.isClosed(), "hello deadline: met by a hello");
+        // a failed hello (another major version) does not meet it
+        Connection[] u = Loopback.pair(64 * 1024);
+        final ServerSession srv4 = new ServerSession(u[0], fixtureHandler(), FAST, Protocol.MAX_FRAME_BYTES, null);
+        srv4.setHelloTimeoutMs(200);
+        Thread t4 = new Thread("test-server") {
+            public void run() {
+                srv4.run();
+            }
+        };
+        t4.setDaemon(true);
+        t4.start();
+        ClientSession c4 = client(u[1]);
+        try {
+            c4.call("bridge.hello", Json.obj("protocol", "9.0"), 2000);
+        } catch (RpcException e) {
+            // expected
+        }
+        check(srv4.awaitEnd(3000), "hello deadline: a refused hello does not meet it");
+        c3.close();
+        c4.close();
+    }
+
+    /** The client's heartbeat: pings when quiet, calls a silent link dead after two misses. */
+    static void heartbeat() throws Exception {
+        // a working server: pings go out when quiet and are answered
+        ClientSession s = client(serve(fixtureHandler(), FAST, null));
+        final String[] dead = new String[1];
+        Heartbeat h = Heartbeat.start(s, 100, 1000, new Heartbeat.Listener() {
+            public void onDead(String why) {
+                dead[0] = why;
+            }
+        });
+        Thread.sleep(450);
+        check(h.sent() >= 2, "heartbeat: pings when quiet (" + h.sent() + ")");
+        eq(Long.valueOf(0), Long.valueOf(h.missed()), "heartbeat: all answered");
+        check(dead[0] == null && !s.isClosed(), "heartbeat: a working link stays open");
+        h.stop();
+        long after = h.sent();
+        Thread.sleep(300);
+        check(h.sent() <= after + 1, "heartbeat: stop stops it");
+        s.close();
+
+        // a busy link needs no heartbeat
+        ClientSession b = client(serve(fixtureHandler(), FAST, null));
+        Heartbeat hb = Heartbeat.start(b, 300, 1000, null);
+        for (int i = 0; i < 8; i++) {
+            Thread.sleep(50);
+            b.call("bridge.ping", null, 2000);
+        }
+        eq(Long.valueOf(0), Long.valueOf(hb.sent()), "heartbeat: no pings while other traffic flows");
+        hb.stop();
+        b.close();
+
+        // a silent other side (reads, never answers): dead after two misses, closed with why
+        Connection[] p = Loopback.pair(64 * 1024);
+        final String[] why = new String[1];
+        ClientSession q = new ClientSession(p[0], Protocol.MAX_FRAME_BYTES, new ClientSession.Listener() {
+            public void onNotification(String method, Map<String, Object> params) {}
+
+            public void onClosed(String w) {
+                why[0] = w;
+            }
+        });
+        q.start();
+        final Object[] dead2 = new Object[1];
+        long t0 = System.nanoTime();
+        Heartbeat hq = Heartbeat.start(q, 100, 150, new Heartbeat.Listener() {
+            public void onDead(String w) {
+                dead2[0] = w;
+            }
+        });
+        check(q.awaitEnd(3000), "heartbeat: a silent link is closed");
+        long ms = (System.nanoTime() - t0) / 1000000L;
+        check(ms >= 350 && ms < 2500, "heartbeat: after one quiet beat and two misses (" + ms + " ms)");
+        Thread.sleep(50);
+        eq("heartbeat: 2 pings in a row had no answer", dead2[0], "heartbeat: onDead says why");
+        eq("heartbeat: 2 pings in a row had no answer", why[0], "heartbeat: the session's end reason is the same");
+        eq(Long.valueOf(2), Long.valueOf(hq.missed()), "heartbeat: two missed");
+        p[1].close();
     }
 
     static void retry() {

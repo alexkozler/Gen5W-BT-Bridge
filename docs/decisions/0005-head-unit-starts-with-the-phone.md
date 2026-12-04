@@ -2,7 +2,8 @@
 
 Status: accepted for testing in 0.2.0 (2026-12-04), off unless switched on. Changed in 0.3.0
 ([ADR 0007](0007-hmgapi-mod-only.md)): the wait ends when Android Auto is up, and the car's own
-events stop it (see "0.3.0" below).
+events stop it (see "0.3.0" below). Changed in 0.4.0 ([ADR 0008](0008-reconnect-policy.md)): the head
+unit also calls the phone when it starts listening, and `shutdown` pauses like `parked`.
 
 ## Context
 
@@ -48,15 +49,28 @@ events stop it (see "0.3.0" below).
   again. Without the events, the phone's Bluetooth disconnecting still stops it, as in 0.2.0.
 - **Stop** on the screen tells the phone too (`stopped`).
 
+## 0.4.0
+
+- **Calling the phone:** when the wait ends (Android Auto up, or 60 s), the service listens and also
+  calls the phone it follows (the reverse role, 3 tries), so a phone that only listens (Stay
+  connected) is reached without a tap. Not if that phone said goodbye itself (`bridge.closing`
+  `user`), until it connects again or its Bluetooth connects to the car again.
+- **`shutdown`** now stops everything but keeps following the phone, as `parked` does, so that a
+  QuickBoot `wake` with the phone's Bluetooth still connected resumes. `unparked` and `wake` resume
+  at once (1 s) when Android Auto never went down, else wait for it again. An `aa_connected` while
+  paused resumes too.
+- The whole reconnect policy, phone side included, is [ADR 0008](0008-reconnect-policy.md).
+
 ## Consequences
 
 - `tests/check_hu_scope.sh` allows the test screen, `AutoStart`, `AndroidAutoEvents` and `CarEvents`
   as exported components, requires the first two receivers to ship disabled and `CarEvents` to need
   `DEVICE_POWER`, allows only the two ACL actions, HMG-API's two event actions and the screen's
   `MAIN`, and still refuses `BOOT_COMPLETED`.
-- The phone side does not reconnect by itself yet. That needs a foreground service of type
+- The phone side reconnects by itself only while its test app is in front (0.4.0, "Stay connected",
+  [ADR 0008](0008-reconnect-policy.md)). In the background that needs a foreground service of type
   `connectedDevice` and a way to notice the car connecting (Companion Device Manager or the same
-  broadcasts), and is Phase 2 work after this is proven on the car.
+  broadcasts): Phase 2, with the Android Auto app.
 - Open: whether `ACL_CONNECTED` arrives on this head unit for the phone (run 2); how to pick the
   driver's phone when two are connected (the one running Android Auto is the natural answer, and the
   phone side can tell that more easily than the head unit); whether listening after Android Auto

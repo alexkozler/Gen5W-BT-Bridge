@@ -134,11 +134,13 @@ The PC mock server serves the same protocol over TCP:
 
 ```sh
 sh tools/mock-server/run.sh serve                       # 127.0.0.1:47123
-sh tools/mock-server/run.sh client 127.0.0.1 47123 50   # hello plus 50 pings
+sh tools/mock-server/run.sh client 127.0.0.1 47123 50   # hello with a heartbeat, 50 pings, a goodbye
 ```
 
-`serve --close-after S` sends `bridge.closing` (reason `shutdown`) S seconds into each session and
-closes it a second later, as the head unit does before it shuts down.
+`serve --close-after S` sends `bridge.closing` (reason `shutdown`, no call back) S seconds into each
+session and closes it a second later, as the head unit does before it shuts down.
+`--close-reason parked` (or `stopped`) sends that reason with `callBack: true` instead. The server
+prints each session's events, including the client's own goodbye and the heartbeat's idle cut.
 
 To try the phone app against it, bind the PC's LAN address
 (`serve --bind <PC address>`) and use the phone's "TCP test". The mock server has no

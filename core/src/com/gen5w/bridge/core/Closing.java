@@ -3,27 +3,40 @@ package com.gen5w.bridge.core;
 import java.util.Map;
 
 /**
- * bridge.closing (protocol 0.2, docs/protocol.md): the head unit's notice that it is about to end
- * the session, sent just before it does. The phone then hangs up at once, does not try to connect
- * again by itself, and shows why. The head unit closes anyway once closeInMs has passed.
+ * bridge.closing (docs/protocol.md): one side's notice that it is about to end the session, sent
+ * just before it does. Protocol 0.2 had the head unit send it; since 0.3 either side may.
+ *
+ * The receiver hangs up at once and shows why. callBack says what happens next: true means the
+ * sender expects to be back soon and will connect again itself (the head unit when it is unparked,
+ * woken or started again), so the receiver should wait for it with a listener and not dial; false
+ * means nobody calls back: the sender is going away (shutdown) or a person ended the link (user),
+ * and only something new (the car's Bluetooth connecting again, a tap) starts the next session.
+ * The sender closes anyway once closeInMs has passed.
  */
 public final class Closing {
     private Closing() {}
 
     public static final String METHOD = "bridge.closing";
 
-    /** The head unit is about to shut down (the car's system turning off). */
+    /** The head unit is about to shut down (the car's system turning off). No call back. */
     public static final String SHUTDOWN = "shutdown";
-    /** The car is parked: off, in P, and the driver got out (HMG-API's parked event). */
+    /** The car is parked: off, in P, and the driver got out (HMG-API's parked event). Call back. */
     public static final String PARKED = "parked";
-    /** The bridge was stopped on the head unit's screen. */
+    /** The bridge was stopped on the head unit's screen. Call back when it is started again. */
     public static final String STOPPED = "stopped";
+    /** A person disconnected on the phone. No call back: the head unit waits for the phone. */
+    public static final String USER = "user";
 
-    /** How long the head unit waits for the phone to hang up after the notice. */
+    /** How long the sender waits for the other side to hang up after the notice. */
     public static final long GRACE_MS = 1000;
 
-    public static Map<String, Object> params(String reason, long closeInMs) {
-        return Json.obj("reason", reason, "closeInMs", Long.valueOf(closeInMs));
+    /** The call-back hint that goes with each of our own reasons. */
+    public static boolean callBackFor(String reason) {
+        return PARKED.equals(reason) || STOPPED.equals(reason);
+    }
+
+    public static Map<String, Object> params(String reason, long closeInMs, boolean callBack) {
+        return Json.obj("reason", reason, "closeInMs", Long.valueOf(closeInMs), "callBack", Boolean.valueOf(callBack));
     }
 
     /** The notice's reason, for people: a known reason in words, any other as a short safe word. */
@@ -32,14 +45,30 @@ public final class Closing {
         if (SHUTDOWN.equals(r)) return "the head unit is shutting down";
         if (PARKED.equals(r)) return "the car is parked";
         if (STOPPED.equals(r)) return "the bridge was stopped on the head unit";
-        if (!(r instanceof String)) return "the head unit is closing the link";
-        String s = (String) r;
+        if (USER.equals(r)) return "disconnected on the phone";
+        if (!(r instanceof String)) return "the other side is closing the link";
+        String w = word((String) r);
+        return "the other side is closing the link (" + (w.length() == 0 ? "no reason given" : w) + ")";
+    }
+
+    /** The reason as a short safe word (lower case letters, digits, _ and -), for logs; "" when none. */
+    public static String reason(Map<String, Object> params) {
+        Object r = params == null ? null : params.get("reason");
+        return r instanceof String ? word((String) r) : "";
+    }
+
+    private static String word(String s) {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < s.length() && b.length() < 32; i++) {
             char c = s.charAt(i);
             if (c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-') b.append(c);
         }
-        return "the head unit is closing the link (" + (b.length() == 0 ? "no reason given" : b.toString()) + ")";
+        return b.toString();
+    }
+
+    /** True only when the notice says callBack: true (a 0.2 notice has no callBack: false). */
+    public static boolean callBack(Map<String, Object> params) {
+        return params != null && Boolean.TRUE.equals(params.get("callBack"));
     }
 
     /** closeInMs from the notice, or -1 when it is missing or not a sensible number. */

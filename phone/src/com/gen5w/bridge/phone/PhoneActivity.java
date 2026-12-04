@@ -6,8 +6,11 @@ import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
@@ -35,10 +38,11 @@ import java.util.Set;
 
 /**
  * The phone test screen: choose the car among the already-paired devices, connect (or listen for
- * the head unit), hello, ping, and share the log. The screen stays on while the app is in front:
- * in Phase 1 the connection lives only while this screen does (Android 12+ freezes background apps
- * that have no foreground service), so keep it in front on the phone while Android Auto runs on the
- * car.
+ * the head unit), hello, ping, and share the log. "Stay connected" (0.4.0) reconnects by itself
+ * (Link, ADR 0008), going by the car's Bluetooth link to the phone (ACL broadcasts, while this
+ * screen is open). The screen stays on while the app is in front: the connection lives only while
+ * this screen does (Android 12+ freezes background apps that have no foreground service), so keep
+ * it in front on the phone while Android Auto runs on the car.
  */
 public final class PhoneActivity extends Activity implements Link.Events {
     private static final int REQ_BT = 1;
@@ -51,6 +55,19 @@ public final class PhoneActivity extends Activity implements Link.Events {
     private ScrollView logScroll;
     private SharedPreferences prefs;
     private Runnable afterPermission;
+    private Button stayButton;
+
+    /** The chosen car's Bluetooth link to this phone (system broadcasts; needs Nearby devices on Android 12+). */
+    private final BroadcastReceiver acl = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            BluetoothDevice d = device(i);
+            String car = prefs.getString("car", null);
+            if (d == null || car == null || !car.equalsIgnoreCase(d.getAddress())) return;
+            link.carLink(BluetoothDevice.ACTION_ACL_CONNECTED.equals(i.getAction()));
+            render();
+        }
+    };
 
     private final Runnable refresh = new Runnable() {
         public void run() {
@@ -153,6 +170,17 @@ public final class PhoneActivity extends Activity implements Link.Events {
                     }
                 }});
 
+        LinearLayout stayRow = new LinearLayout(this);
+        stayButton = new Button(this);
+        stayButton.setAllCaps(false);
+        stayButton.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                toggleStay();
+            }
+        });
+        stayRow.addView(stayButton, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        root.addView(stayRow);
+
         logScroll = new ScrollView(this);
         log = new TextView(this);
         log.setTypeface(Typeface.MONOSPACE);
@@ -162,13 +190,57 @@ public final class PhoneActivity extends Activity implements Link.Events {
         setContentView(root);
 
         PLog.i("Bridge POC " + Version.NAME + " on Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")");
+        IntentFilter f = new IntentFilter();
+        f.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
+        f.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(acl, f, Context.RECEIVER_NOT_EXPORTED); // system broadcasts still arrive
+        } else {
+            registerReceiver(acl, f);
+        }
+        link.setCar(prefs.getString("car", null));
+        if (prefs.getBoolean("stay", false)) {
+            if (hasBluetooth()) link.setStay(true); // opening the app counts as asking for the car
+            else PLog.w("stay connected is on, but the Nearby devices permission is not granted");
+        }
         render();
     }
 
     @Override
     protected void onDestroy() {
+        unregisterReceiver(acl);
         link.quit();
         super.onDestroy();
+    }
+
+    @SuppressWarnings("deprecation")
+    private static BluetoothDevice device(Intent i) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice.class);
+        }
+        return i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+    }
+
+    /** Stay connected (kept across app starts): reconnect by itself while the app is in front. */
+    private void toggleStay() {
+        final boolean on = !prefs.getBoolean("stay", false);
+        if (on && prefs.getString("car", null) == null) {
+            toast("Choose the car first");
+            return;
+        }
+        if (!on) {
+            prefs.edit().putBoolean("stay", false).apply();
+            link.setStay(false);
+            render();
+            return;
+        }
+        withBluetooth(new Runnable() {
+            public void run() {
+                prefs.edit().putBoolean("stay", true).apply();
+                link.setStay(true);
+                render();
+            }
+        });
     }
 
     /** Link.Events: from the worker thread. */
@@ -186,8 +258,13 @@ public final class PhoneActivity extends Activity implements Link.Events {
         b.append('\n');
         if (link.lastHello.length() > 0) b.append("Hello: ").append(link.lastHello).append('\n');
         if (link.lastPing.length() > 0) b.append("Ping: ").append(link.lastPing).append('\n');
+        b.append("Stay connected: ").append(link.stayOn() ? "on" : "off");
+        if (link.stayOn() && link.stayDetail.length() > 0) b.append(" — ").append(link.stayDetail);
+        b.append('\n');
+        b.append("Car's Bluetooth: ").append(link.carLinkText()).append('\n');
         b.append("Bluetooth permission: ").append(hasBluetooth() ? "granted" : "not granted");
         status.setText(b.toString());
+        stayButton.setText(link.stayOn() ? "Stay connected: ON" : "Stay connected: off");
         StringBuilder l = new StringBuilder();
         for (String s : PLog.all()) l.append(s).append('\n');
         log.setText(l.toString());
@@ -251,6 +328,8 @@ public final class PhoneActivity extends Activity implements Link.Events {
                         // stays on this phone only (the app's private preferences)
                         prefs.edit().putString("car", addresses.get(which)).putString("carName", names.get(which)).apply();
                         PLog.i("car chosen: " + Redact.address(addresses.get(which)));
+                        link.setCar(addresses.get(which));
+                        if (link.stayOn()) link.setStay(true);
                         render();
                     }
                 }).setNegativeButton("Cancel", null).show();
@@ -284,7 +363,9 @@ public final class PhoneActivity extends Activity implements Link.Events {
                 .append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
         b.append("Protocol ").append(Protocol.VERSION).append(", UUID ").append(Protocol.SERVICE_UUID).append("\n\n");
         b.append("State: ").append(link.state).append(" — ").append(Redact.text(link.detail)).append('\n');
-        b.append("Hello: ").append(link.lastHello).append('\n').append("Ping: ").append(link.lastPing).append("\n\n");
+        b.append("Hello: ").append(link.lastHello).append('\n').append("Ping: ").append(link.lastPing).append('\n');
+        b.append("Stay connected: ").append(link.stayOn() ? "on — " + link.stayDetail : "off")
+                .append(", car's Bluetooth: ").append(link.carLinkText()).append("\n\n");
         for (String s : PLog.all()) b.append(s).append('\n');
         Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_SUBJECT, "Bridge POC log").putExtra(Intent.EXTRA_TEXT, b.toString());

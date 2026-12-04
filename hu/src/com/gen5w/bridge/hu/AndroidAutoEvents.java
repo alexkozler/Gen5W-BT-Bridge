@@ -16,7 +16,8 @@ import android.content.Intent;
  * it with AutoStart.
  *
  * No permission protects it (the projection app's process sends it): a made-up event can only
- * make the head unit start listening sooner, and only for the phone it already follows.
+ * make the head unit start listening (and calling back) sooner, and only for the phone it already
+ * follows.
  */
 public final class AndroidAutoEvents extends BroadcastReceiver {
     static final String ACTION = "hmgapi.intent.action.PROJECTION";
@@ -29,6 +30,9 @@ public final class AndroidAutoEvents extends BroadcastReceiver {
         String event = intent == null ? null : intent.getStringExtra(EXTRA_EVENT);
         if (!AA_CONNECTED.equals(event) && !AA_DISCONNECTED.equals(event)) return;
         HLog.init(c.getApplicationContext());
+        // kept even with no phone followed yet: Android Auto may come up before the phone's
+        // Bluetooth event is handled, and the car coming back later goes by it (BridgeService.resume)
+        Status.aaUp = AA_CONNECTED.equals(event);
         if (Status.autoPhone == null) {
             HLog.i("android auto: " + event + " (no phone followed: nothing to do)");
             return;

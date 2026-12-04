@@ -13,6 +13,7 @@ A row turns into "works" only with a dated test-plan run that shows it.
 | Permission | `android.permission.BLUETOOTH` only | `tests/check_hu_scope.sh` |
 | Starting by itself | Only with Automatic start switched on (from 0.2.0): with the phone's Bluetooth connection, never at boot; from 0.3.0 once Android Auto is up, or after 60 s | Not run on the car yet |
 | Stopping with the car | From 0.3.0: on HMG-API's `shutdown` and `parked` events, after telling the phone (`bridge.closing`) | The head unit side's goodbye is covered by `tests/core.sh`; the phone's handling is not run yet (at home: the PC mock server's `--close-after`); not run on the car yet |
+| Calling the phone back | From 0.4.0: when it starts listening with Automatic start, when the car is unparked or woken, and on Start after Stop; never a phone that said goodbye itself ([ADR 0008](decisions/0008-reconnect-policy.md)) | The goodbye, call-back hint and heartbeat are covered by `tests/core.sh` and a PC run of the mock server; not run on the car yet |
 | Bluetooth API | Stock `BluetoothAdapter`, secure RFCOMM | **Works on Gen5W**, both roles (2026-12-04): the service record registers, the phone connects in, the head unit connects out |
 | Owner's car | 2022 Ioniq 5 SEL, US, software 260903 | Tests 1, 2, 5 and a 5-minute soak passed 2026-12-04 |
 | Other Gen5W cars | Not targeted yet | – |
@@ -29,6 +30,7 @@ what the coexistence tests check.
 | Permissions | `BLUETOOTH_CONNECT` (asked at runtime on Android 12+), legacy `BLUETOOTH` (Android 8 to 11 only), `INTERNET` (TCP test only) | – |
 | Not asked for | `BLUETOOTH_SCAN`, location, notifications, foreground service | – |
 | Background | None: keep the app in front with the screen on during a test | By design |
+| Stay connected | From 0.4.0, while the app is in front: listens for the car's call back, redials for up to a minute after a drop, a heartbeat every 15 s, all only while the car's Bluetooth is connected (`ACL_CONNECTED`/`ACL_DISCONNECTED`, registered while the screen is open) | Android Lint clean; not run on a phone yet |
 | Install | Sideload (allow installs from the file manager or browser when asked) | – |
 | Android 16 | Should work | Not tested |
 | Backups | None: no cloud backup, no transfer to a new phone (`allowBackup="false"`, plus explicit rules for Android 12+) | Lint checks the rules |
@@ -43,7 +45,7 @@ Copy into the test log ([test-plan.md](test-plan.md)); keep the log private.
 | Date | 2026-12-04 |
 | Head unit software (Settings > General > Software info) | 260903 (build KVT49L, incremental eng.vmadmin.20260903.161833) |
 | NEMESIS version | Installed; version not recorded |
-| HMG-API version (or "not installed") | Installed (`/data/hmgapi` exists); version not recorded. 0.3.0 needs 1.1.0 or later |
+| HMG-API version (or "not installed") | Installed (`/data/hmgapi` exists); version not recorded. 0.3.0 and later need 1.1.0 or later |
 | Other packages and mods installed | Not recorded |
 | Phone model | Google Pixel 9 Pro |
 | Phone Android version and security patch | Android 17 (API 37); patch not recorded |

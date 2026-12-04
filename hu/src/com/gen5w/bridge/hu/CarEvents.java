@@ -14,12 +14,15 @@ import com.gen5w.bridge.core.Closing;
  * manifest protects the receiver with DEVICE_POWER, so only HMG-API (as root) or the system can
  * send it.
  *
- *   shutdown        the head unit is about to shut down: tell the phone (bridge.closing), stop all
+ *   shutdown        the head unit is about to shut down: tell the phone (bridge.closing, no call
+ *                   back), stop all; with automatic start on, keep following the phone while its
+ *                   Bluetooth stays connected, in case this is a QuickBoot suspend
  *   parked          the car is off, in P, and the driver got out: tell the phone, stop listening;
- *                   with automatic start on, keep following the phone so that unparked can resume
+ *                   with automatic start on, keep following the phone so that unparked can resume,
+ *                   and tell the phone the head unit will call it back
  *   unparked, wake  the car is on again, or the head unit woke from a QuickBoot suspend: with
- *                   automatic start on and a phone still followed, wait for it again as when it
- *                   connected
+ *                   automatic start on and a phone still followed, listen and call the phone back
+ *                   once Android Auto is up (at once if it never went down)
  *
  * Nothing runs: nothing to do (the event is only logged).
  */
@@ -47,7 +50,9 @@ public final class CarEvents extends BroadcastReceiver {
                 public void run() {
                     try {
                         // the notice first, while the link is still up; then the service stops
-                        Sessions.goodbye(shutdown ? Closing.SHUTDOWN : Closing.PARKED);
+                        // parked: the head unit calls back on unparked/wake, which needs automatic start
+                        boolean callBack = !shutdown && Status.autoPhone != null && AutoStart.enabled(app);
+                        Sessions.goodbye(shutdown ? Closing.SHUTDOWN : Closing.PARKED, callBack);
                         BridgeService.send(app, shutdown ? BridgeService.CAR_SHUTDOWN : BridgeService.CAR_PARKED, null);
                     } finally {
                         done.finish();

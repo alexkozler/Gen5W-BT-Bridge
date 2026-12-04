@@ -2,14 +2,15 @@
 
 Status on 2026-12-04: Phase 0 desk research done. Phase 1 proof of concept built and run on the car
 once: **stock Bluetooth RFCOMM works on Gen5W in both roles**. Phase 1 is not finished: the Android
-Auto, call and uninstall tests still need logged runs ([compatibility.md](compatibility.md)). 0.3.0, the
-version for run 2, is an HMG-API mod ([ADR 0007](decisions/0007-hmgapi-mod-only.md)).
+Auto, call and uninstall tests still need logged runs ([compatibility.md](compatibility.md)). 0.4.0, the
+version for run 2, is an HMG-API mod ([ADR 0007](decisions/0007-hmgapi-mod-only.md)) that also
+reconnects by itself ([ADR 0008](decisions/0008-reconnect-policy.md)).
 
 | Document | What |
 | --- | --- |
 | [phase0-audit.md](phase0-audit.md) | Upstream revisions read, and what is known, documented, inferred or unknown about Bluetooth, installing, vehicle data and the phone side |
-| [decisions/](decisions/) | ADR 0001 transport, 0002 packaging (replaced), 0003 shared core, 0004 toolchain, 0005 starting with the phone, 0006 authentication (proposed), 0007 HMG-API mod only |
-| [protocol.md](protocol.md) | Wire protocol 0.2: framing, JSON-RPC rules, methods, the closing notice, errors, limits |
+| [decisions/](decisions/) | ADR 0001 transport, 0002 packaging (replaced), 0003 shared core, 0004 toolchain, 0005 starting with the phone, 0006 authentication (proposed), 0007 HMG-API mod only, 0008 who calls whom after a session ends |
+| [protocol.md](protocol.md) | Wire protocol 0.3: framing, JSON-RPC rules, methods, the closing notice (either side), the heartbeat, errors, limits |
 | [test-plan.md](test-plan.md) | The manual car tests, with a log template |
 | [compatibility.md](compatibility.md) | What it is built for, what has been checked, and the blanks to fill in at the first run |
 | [open-questions.md](open-questions.md) | What is still unknown, by phase |

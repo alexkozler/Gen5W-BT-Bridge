@@ -13,6 +13,7 @@ import android.os.SystemClock;
 
 import com.gen5w.bridge.core.Closing;
 import com.gen5w.bridge.core.Redact;
+import com.gen5w.bridge.core.ServerSession;
 
 /**
  * Owns the listener and the outgoing connection, so they outlive the test screen (the phone test
@@ -28,9 +29,15 @@ import com.gen5w.bridge.core.Redact;
  * followed.
  *
  * The car (HMG-API's car events, CarEvents): before the head unit shuts down, or when the car is
- * parked, the phone is told (bridge.closing) and everything stops; parked keeps following the phone,
- * so that the car being switched on again starts the wait again. Stop on the screen tells the
- * phone too.
+ * parked, the phone is told (bridge.closing) and everything stops; both keep following the phone
+ * while its Bluetooth stays connected, so that the car being switched on again (unparked, or woken
+ * from a QuickBoot suspend) starts the wait again. Stop on the screen tells the phone too.
+ *
+ * Calling back (0.4.0, ADR 0008): when the head unit is back (Android Auto up, unparked, woken,
+ * Start after Stop), it listens and also calls the phone (the reverse role), since the phone, told
+ * "callBack: true" or simply waiting, only listens. A phone that said goodbye itself is not called
+ * back until it connects again by itself or its Bluetooth connects to the car again. Each call is
+ * one RfcommReverse run (TRIES tries), never a loop.
  */
 public final class BridgeService extends Service {
     static final String START = "com.gen5w.bridge.hu.START";
@@ -54,20 +61,27 @@ public final class BridgeService extends Service {
     static final long AUTO_FALLBACK_MS = 60000;
     /** After Android Auto is up, a short wait so its own setup is done first. */
     static final long AA_SETTLE_MS = 5000;
+    /** The car is back and Android Auto never went down: a moment before listening and calling back. */
+    static final long BACK_SETTLE_MS = 1000;
 
     private static final RfcommServer server = new RfcommServer();
     private static final RfcommReverse reverse = new RfcommReverse();
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile String listenWhy = "";
+    /** Main thread only: a goodbye is going out before a stop; Start meanwhile waits for it. */
+    private boolean stopping;
+    private boolean startAfterStop;
     private final Runnable autoListen = new Runnable() {
         public void run() {
-            if (Status.autoPhone == null) return;
+            String phone = Status.autoPhone;
+            if (phone == null) return;
             Status.auto = "on";
-            Status.autoDetail = "following " + Redact.address(Status.autoPhone) + "; accepting that phone only";
-            HLog.i("auto: listening now for " + Redact.address(Status.autoPhone) + " (" + listenWhy + "); Android Auto receiver "
+            Status.autoDetail = "following " + Redact.address(phone) + "; accepting that phone only";
+            HLog.i("auto: listening now for " + Redact.address(phone) + " (" + listenWhy + "); Android Auto receiver "
                     + BtProbe.projectionState(BridgeService.this));
             server.start();
+            callBack(phone, listenWhy);
         }
     };
 
@@ -94,9 +108,17 @@ public final class BridgeService extends Service {
         String action = intent == null ? null : intent.getAction();
         String address = intent == null ? null : intent.getStringExtra(EXTRA_ADDRESS);
         if (START.equals(action)) {
-            server.start();
+            if (stopping) {
+                startAfterStop = true; // else the stop's end would undo it
+                HLog.i("start: once the stop in progress is done");
+            } else {
+                start();
+            }
         } else if (CONNECT_OUT.equals(action)) {
-            if (address != null) reverse.start(address);
+            if (address != null) {
+                if (address.equalsIgnoreCase(Status.noCallBack)) Status.noCallBack = null; // the owner's choice
+                reverse.start(address);
+            }
         } else if (STOP.equals(action)) {
             stopAll(Closing.STOPPED);
         } else if (AUTO_CONNECTED.equals(action)) {
@@ -110,12 +132,19 @@ public final class BridgeService extends Service {
         } else if (CAR_PARKED.equals(action)) {
             parked();
         } else if (CAR_SHUTDOWN.equals(action)) {
-            HLog.i("car: the head unit is shutting down; stopping");
-            stopAll(null); // the notice was sent already (CarEvents)
+            Status.aaUp = false;
+            pause("the head unit is shutting down"); // the notice was sent already (CarEvents)
         } else if (CAR_BACK.equals(action)) {
             carBack();
         }
         return START_NOT_STICKY;
+    }
+
+    /** Start listening; call back a phone told "callBack: true" in the last Stop's goodbye. */
+    private void start() {
+        server.start();
+        String owed = Status.owedPhone;
+        if (owed != null) callBack(owed, "started again");
     }
 
     private void autoConnected(String address) {
@@ -130,10 +159,18 @@ public final class BridgeService extends Service {
             stopIfIdle();
             return;
         }
+        if (address.equalsIgnoreCase(Status.noCallBack)) {
+            Status.noCallBack = null; // a new connection to the car: the phone's goodbye was for the last one
+            HLog.i("call back: " + who + " connected to the car again; it may be called back again");
+        }
         String following = Status.autoPhone;
         if (following != null) {
             if (following.equalsIgnoreCase(address)) {
-                HLog.i("auto: " + who + " connected again; already following it");
+                if ("paused".equals(Status.auto)) {
+                    resume(who + " connected again");
+                } else {
+                    HLog.i("auto: " + who + " connected again; already following it");
+                }
             } else {
                 HLog.w("auto: another phone " + who + " connected; still following " + Redact.address(following));
             }
@@ -157,9 +194,16 @@ public final class BridgeService extends Service {
 
     private void androidAuto(boolean up) {
         String state = Status.auto;
+        Status.aaUp = up;
         if (!up) {
             HLog.i("auto: Android Auto disconnected (" + state + "); the bridge follows the phone's Bluetooth, not Android Auto");
             return;
+        }
+        if ("paused".equals(state) && Status.autoPhone != null) {
+            // the car is in use again even if no unparked/wake event came
+            Status.auto = "waiting";
+            Status.autoSinceUptime = SystemClock.elapsedRealtime();
+            state = "waiting";
         }
         if (!"waiting".equals(state)) {
             HLog.i("auto: Android Auto connected (" + state + ")");
@@ -182,47 +226,95 @@ public final class BridgeService extends Service {
         }
         HLog.i("auto: " + Redact.address(address) + " disconnected; stopping after "
                 + (SystemClock.elapsedRealtime() - Status.autoSinceUptime) / 1000 + " s");
+        Status.aaUp = false;
+        if (address.equalsIgnoreCase(Status.owedPhone)) Status.owedPhone = null; // nothing to call back
         stopAll(null); // its Bluetooth is gone: nothing to tell it
     }
 
-    /** The car is parked (the notice was sent already): stop, but keep following the phone while it stays connected. */
     private void parked() {
+        pause("the car is parked");
+    }
+
+    /**
+     * The car is parked or the head unit shuts down (the notice was sent already): stop, but keep
+     * following the phone while its Bluetooth stays connected, so that the car coming back (or a
+     * QuickBoot wake) resumes.
+     */
+    private void pause(String what) {
         main.removeCallbacks(autoListen);
         server.stop();
         reverse.stop();
         String following = Status.autoPhone;
         if (following == null) {
-            HLog.i("car: parked; stopped");
+            HLog.i("car: " + what + "; stopped");
             stopSelf();
             return;
         }
         Status.auto = "paused";
-        Status.autoDetail = "the car is parked; listening again for " + Redact.address(following) + " when it is switched on";
-        HLog.i("car: parked; stopped, still following " + Redact.address(following) + " while its Bluetooth stays connected");
+        Status.autoDetail = what + "; listening and calling " + Redact.address(following) + " again when the car is back";
+        HLog.i("car: " + what + "; stopped, still following " + Redact.address(following) + " while its Bluetooth stays connected");
     }
 
     private void carBack() {
-        String following = Status.autoPhone;
-        if ("paused".equals(Status.auto) && following != null && AutoStart.enabled(this)) {
-            Status.autoSinceUptime = SystemClock.elapsedRealtime();
-            waitForAndroidAuto("the car is on again, " + Redact.address(following) + " still connected");
+        if ("paused".equals(Status.auto) && Status.autoPhone != null && AutoStart.enabled(this)) {
+            resume("the car is on again");
         } else {
             HLog.i("car: on again; nothing to resume");
             stopIfIdle();
         }
     }
 
+    /** The car is back: listen and call back at once if Android Auto stayed up, else wait for it. */
+    private void resume(String what) {
+        String following = Status.autoPhone;
+        Status.autoSinceUptime = SystemClock.elapsedRealtime();
+        if (!Status.aaUp) {
+            waitForAndroidAuto(what + ", " + Redact.address(following) + " still connected");
+            return;
+        }
+        Status.auto = "waiting";
+        Status.autoDetail = what + "; Android Auto is up; listening in " + BACK_SETTLE_MS / 1000 + " s";
+        HLog.i("auto: " + what + ", Android Auto still up; listening and calling back in " + BACK_SETTLE_MS + " ms");
+        listenWhy = what + ", Android Auto up";
+        main.removeCallbacks(autoListen);
+        main.postDelayed(autoListen, BACK_SETTLE_MS);
+    }
+
+    /**
+     * The head unit is back: call the phone (reverse role; one RfcommReverse run), unless it said
+     * goodbye itself or a session is already open.
+     */
+    private void callBack(String phone, String why) {
+        String who = Redact.address(phone);
+        if (phone.equalsIgnoreCase(Status.noCallBack)) {
+            Status.callBack = "not calling " + who + ": it said goodbye itself; waiting for it";
+            HLog.i("call back: " + Status.callBack + " (" + why + ")");
+            return;
+        }
+        ServerSession open = Status.current;
+        if (open != null && !open.isEnded()) {
+            HLog.i("call back: not needed, a session is open (" + why + ")");
+            return;
+        }
+        if (phone.equalsIgnoreCase(Status.owedPhone)) Status.owedPhone = null;
+        Status.callBack = "called " + who + " (" + why + ")";
+        HLog.i("call back: calling " + who + " (" + why + ")");
+        reverse.start(phone);
+    }
+
     /** Stops everything and ends the service; with a reason, a connected phone is told first (off the main thread). */
     private void stopAll(final String reason) {
         main.removeCallbacks(autoListen);
         clearAuto();
+        startAfterStop = false;
         if (reason == null || Status.current == null) {
             finishStop();
             return;
         }
+        stopping = true;
         new Thread("bridge-stop") {
             public void run() {
-                Sessions.goodbye(reason);
+                Sessions.goodbye(reason, Closing.callBackFor(reason));
                 main.post(new Runnable() {
                     public void run() {
                         finishStop();
@@ -233,8 +325,14 @@ public final class BridgeService extends Service {
     }
 
     private void finishStop() {
+        stopping = false;
         server.stop();
         reverse.stop();
+        if (startAfterStop) {
+            startAfterStop = false;
+            start(); // the listener and the call back start again once the old threads end
+            return;
+        }
         stopSelf();
     }
 

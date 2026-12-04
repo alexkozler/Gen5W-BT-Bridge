@@ -12,6 +12,9 @@ import java.util.concurrent.TimeoutException;
  * requests by id and hands notifications to the Listener. call() blocks the calling thread (never
  * the screen's thread) until the answer, a timeout or the end of the connection.
  *
+ * Since protocol 0.3 the client may also say goodbye (closeGracefully) and keep a heartbeat
+ * (Heartbeat) to notice a link that died without a word.
+ *
  * Nothing is retried or replayed: a request that timed out or was cut off may or may not have
  * reached the other side, and the caller decides what to do (for vehicle writes: read the state
  * first; see docs/protocol.md).
@@ -43,6 +46,11 @@ public final class ClientSession {
     private Thread reader;
     private volatile long unmatched;
     private volatile long badFrames;
+    /** When the last frame came in (System.nanoTime in ms); the start time until then. */
+    private volatile long lastFrameInMs;
+    /** The reason sent in our own bridge.closing; null until closeGracefully. */
+    private volatile String goodbye;
+    private boolean finished; // guarded by this: the reader thread is done
 
     public ClientSession(Connection conn, int maxFrameBytes, Listener listener) {
         this.conn = conn;
@@ -53,6 +61,7 @@ public final class ClientSession {
     public synchronized void start() throws IOException {
         if (reader != null) throw new IllegalStateException("already started");
         writer = new FrameWriter(conn.out(), maxFrame);
+        lastFrameInMs = System.nanoTime() / 1000000L;
         final FrameReader r = new FrameReader(conn.in(), maxFrame);
         reader = new Thread("bridge-client-reader") {
             public void run() {
@@ -121,13 +130,16 @@ public final class ClientSession {
                 try {
                     f = r.read();
                 } catch (FrameReader.FrameTooLargeException e) {
+                    lastFrameInMs = System.nanoTime() / 1000000L;
                     badFrames++;
                     continue;
                 } catch (FrameReader.MalformedFrameException e) {
+                    lastFrameInMs = System.nanoTime() / 1000000L;
                     badFrames++;
                     continue;
                 }
                 if (f == null) break;
+                lastFrameInMs = System.nanoTime() / 1000000L;
                 Rpc.Message m = Rpc.parse(f);
                 if (m.kind == Rpc.KIND_RESPONSE) {
                     Slot s = null;
@@ -156,7 +168,7 @@ public final class ClientSession {
                         }
                     }
                 } else {
-                    // a request from the server (protocol 0.1 has none) or an invalid frame
+                    // a request from the server (the protocol has none yet) or an invalid frame
                     badFrames++;
                 }
             }
@@ -171,7 +183,9 @@ public final class ClientSession {
         synchronized (this) { // only the reader thread calls this, once
             if (!closed) {
                 closed = true;
-                closedWhy = why;
+                // after our own goodbye, the other side hanging up is what we asked for
+                closedWhy = goodbye != null && why.equals(StreamConnection.CLOSED_BY_PEER)
+                        ? closedHere() + ", after the other side hung up as asked" : why;
             }
             left = new ArrayList<Slot>(pending.values());
             pending.clear();
@@ -184,7 +198,16 @@ public final class ClientSession {
                 s.notifyAll();
             }
         }
+        synchronized (this) {
+            finished = true;
+            notifyAll();
+        }
         if (listener != null) listener.onClosed(closedWhy);
+    }
+
+    private String closedHere() {
+        String g = goodbye;
+        return g == null ? StreamConnection.CLOSED_HERE : StreamConnection.CLOSED_HERE + " (" + g + ")";
     }
 
     /** Closes the connection; waiting calls fail with an IOException. */
@@ -192,10 +215,63 @@ public final class ClientSession {
         synchronized (this) {
             if (!closed) {
                 closed = true;
-                closedWhy = StreamConnection.CLOSED_HERE;
+                closedWhy = closedHere();
             }
         }
         conn.close(); // the reader thread then sees the end and calls finish()
+    }
+
+    /**
+     * Closes the connection because it is not working (no address in why): the Listener's onClosed
+     * gets why, so the caller can tell a dead link from one closed on purpose.
+     */
+    public void abort(String why) {
+        synchronized (this) {
+            if (!closed) {
+                closed = true;
+                closedWhy = why;
+            }
+        }
+        conn.close();
+    }
+
+    /**
+     * Ends the session with notice (protocol 0.3): sends bridge.closing (the reason, graceMs as
+     * closeInMs, and callBack), waits up to graceMs for the other side to hang up, then closes.
+     * Blocks for up to graceMs; never call it on the reader thread (from the Listener). True when
+     * the other side hung up in time.
+     */
+    public boolean closeGracefully(String reason, long graceMs, boolean callBack) throws InterruptedException {
+        goodbye = reason;
+        boolean hungUp = false;
+        try {
+            sendNotification(Closing.METHOD, Closing.params(reason, graceMs, callBack));
+            hungUp = awaitEnd(graceMs);
+        } catch (IOException e) {
+            // already closed, or the write failed: close below
+        } catch (IllegalStateException e) {
+            // never started
+        }
+        if (!hungUp) close();
+        return hungUp;
+    }
+
+    /** Waits up to ms for the reader thread to see the end; true when it has. */
+    public boolean awaitEnd(long ms) throws InterruptedException {
+        long deadline = System.nanoTime() / 1000000L + ms;
+        synchronized (this) {
+            while (!finished) {
+                long left = deadline - System.nanoTime() / 1000000L;
+                if (left <= 0) return false;
+                wait(left);
+            }
+            return true;
+        }
+    }
+
+    /** When the last frame came in, in System.nanoTime milliseconds (the start time before any). */
+    public long lastFrameInMs() {
+        return lastFrameInMs;
     }
 
     public synchronized boolean isClosed() {

@@ -1,4 +1,4 @@
-Gen5W Bridge POC 0.3.0 (HMG-API mod "gen5w-bridge") - a test, not a feature
+Gen5W Bridge POC 0.4.0 (HMG-API mod "gen5w-bridge") - a test, not a feature
 ==========================================================================
 
 What it is
@@ -15,7 +15,10 @@ press "Start listening" (HMG-API's car on/off events only wake the app
 for a moment to note them in its log). It never turns Bluetooth on or
 off, scans, pairs, or changes Bluetooth settings.
 Before the head unit shuts down, and when the car is parked (off, in P,
-driver out), it tells the connected phone it is closing and stops.
+driver out), it tells the connected phone it is closing and stops. When
+the car is back (unparked, woken, Android Auto up) it calls that phone
+back, 3 tries at most; never a phone that disconnected itself, until it
+connects again.
 Do everything parked.
 
 Coming from 0.2.0 (the NEMESIS package)
@@ -41,8 +44,9 @@ The test screen
 - Check crypto lists what this head unit's encryption can do (for the
   next version's pairing) into the report; it makes one test key in the
   app's own keystore and deletes it again.
-- Right: SERVER / SESSION / AUTO / REVERSE status, the probe (what Android
-  and HMG-API report; read only) and the log.
+- Start after Stop also calls the phone back.
+- Right: SERVER / SESSION / AUTO / REVERSE / CALLBACK status, the probe
+  (what Android and HMG-API report; read only) and the log.
 - Close screen leaves a started listener running; Stop ends it.
 
 Phone side
@@ -52,7 +56,10 @@ devices", tap Choose car and pick the car's entry among the paired
 devices. Keep the phone app in front with the screen on during a test:
 this test app does not run in the background. When the car closes the
 link, the phone says why ("the car is parked", "the head unit is shutting
-down") and does not try again by itself.
+down"). With "Stay connected" on, the phone reconnects by itself while the
+app is in front: it waits for the car to call back, calls again for a
+minute after the link drops, and stops when the car's Bluetooth goes. With
+it off, it does not try again by itself.
 
 The tests are in docs/test-plan.md in the source ("Run 2").
 

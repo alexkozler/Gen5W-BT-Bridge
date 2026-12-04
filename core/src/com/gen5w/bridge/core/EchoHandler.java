@@ -6,8 +6,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Protocol 0.1's methods, the Phase 1 proof of concept: bridge.hello and bridge.ping. No vehicle
- * data, no commands. The head unit app and the PC mock server both serve this.
+ * The proof of concept's methods: bridge.hello and bridge.ping. No vehicle data, no commands. The
+ * head unit app and the PC mock server both serve this. Since protocol 0.3 bridge.hello takes the
+ * client's heartbeatMs and answers with the idle cut (Heartbeat), which ServerSession enforces.
  */
 public final class EchoHandler implements Handler {
     /** Who is answering, reported by bridge.hello. */
@@ -61,7 +62,13 @@ public final class EchoHandler implements Handler {
         }
         Object client = p.get("client");
         if (client != null && Json.asObject(client) == null) throw new RpcException(Rpc.INVALID_PARAMS, "client must be an object");
-        return Json.obj(
+        Object beat = p.get("heartbeatMs");
+        if (beat != null && (!(beat instanceof Long) || ((Long) beat).longValue() < Heartbeat.MIN_MS
+                || ((Long) beat).longValue() > Heartbeat.MAX_MS)) {
+            throw new RpcException(Rpc.INVALID_PARAMS,
+                    "heartbeatMs must be an integer from " + Heartbeat.MIN_MS + " to " + Heartbeat.MAX_MS);
+        }
+        Map<String, Object> r = Json.obj(
                 "protocol", Protocol.VERSION,
                 "server", Json.obj("name", info.name, "version", info.version, "platform", info.platform),
                 "instance", instance,
@@ -71,6 +78,8 @@ public final class EchoHandler implements Handler {
                 "methods", new ArrayList<Object>(METHODS),
                 "limits", Json.obj("maxFrameBytes", Long.valueOf(Protocol.MAX_FRAME_BYTES),
                         "maxPayloadChars", Long.valueOf(Protocol.MAX_PAYLOAD_CHARS)));
+        if (beat != null) r.put("idleTimeoutMs", Long.valueOf(Heartbeat.idleTimeoutMs(((Long) beat).longValue())));
+        return r;
     }
 
     private Object ping(Map<String, Object> p) throws RpcException {

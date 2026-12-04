@@ -24,13 +24,13 @@ Gradle. [Learning from it](#learning-from-it) maps where each piece is, and
 
 ## Status
 
-Current version: **0.3.0**, built but not yet run on the car. The car run so far used 0.1.0.
+Current version: **0.4.0**, built but not yet run on the car. The car run so far used 0.1.0.
 
 | Phase | What | State |
 | --- | --- | --- |
 | 0 | Research: what Gen5W, NEMESIS and HMG-API offer | Done ([phase0-audit.md](docs/phase0-audit.md)) |
-| 1 | Bluetooth test link, test messages only | **Works on one car** (0.1.0): a 2022 Ioniq 5 (US, software 260903) with an Android 17 phone, both directions, no failed message in a first run. The Android Auto, call and uninstall checks still need a logged run (run 2, with 0.3.0) |
-| 2 | A safe, authenticated link that starts and stops with the phone and the car | Started: starting with the phone and stopping with the car are built, not yet car-tested. Authentication is proposed ([ADR 0006](docs/decisions/0006-app-level-authentication.md)), not built |
+| 1 | Bluetooth test link, test messages only | **Works on one car** (0.1.0): a 2022 Ioniq 5 (US, software 260903) with an Android 17 phone, both directions, no failed message in a first run. The Android Auto, call and uninstall checks still need a logged run (run 2, with 0.4.0) |
+| 2 | A safe, authenticated link that starts and stops with the phone and the car, and reconnects by itself | Started: starting with the phone, stopping with the car, and reconnecting both ways (with a heartbeat, [ADR 0008](docs/decisions/0008-reconnect-policy.md)) are built, not yet car-tested; the phone side only while its test app is in front. Authentication is proposed ([ADR 0006](docs/decisions/0006-app-level-authentication.md)), not built |
 | 3 | Reading vehicle data (battery and climate status), through HMG-API | Not started |
 | 4 | Showing it in Android Auto: an app in its launcher, and a widget if Android Auto allows one | Not started |
 | 5 | Setting a few things, one at a time, with a readback (the ambient light colour first) | Not started |
@@ -58,8 +58,8 @@ flowchart LR
   answers and the phone asks.
 - **Protocol.** JSON-RPC 2.0, one JSON object per line, at most 16 KB a message, strict JSON, a rate
   limit, and a hard limit on bad messages ([protocol.md](docs/protocol.md)). Today it has
-  `bridge.hello` (version check), `bridge.ping` (round trip) and the head unit's `bridge.closing`
-  notice.
+  `bridge.hello` (version check), `bridge.ping` (round trip, and the heartbeat on a quiet link) and
+  `bridge.closing`, the goodbye either side sends before it hangs up on purpose.
 - **Shared core.** Both apps and the PC tools share `core/`, plain Java that runs on Android 4.4's
   Dalvik and on current phones, and is tested on a PC without a car
   ([ADR 0003](docs/decisions/0003-shared-pure-java-core.md)).
@@ -68,24 +68,31 @@ flowchart LR
   say goodbye and stop when the car turns off
   ([ADR 0005](docs/decisions/0005-head-unit-starts-with-the-phone.md),
   [ADR 0007](docs/decisions/0007-hmgapi-mod-only.md)).
+- **Reconnecting.** The side that knows the other is back does the calling, and only while the car's
+  Bluetooth link to the phone is up: after a drop the phone calls again for up to a minute; after
+  the head unit's goodbye, the phone listens and the head unit calls it back when the car is back;
+  after the phone's own goodbye, the head unit waits for the phone. Every dial is bounded, so
+  neither side keeps calling a dead end ([ADR 0008](docs/decisions/0008-reconnect-policy.md)).
 
-One session:
+One session, a goodbye, and a call back:
 
 ```mermaid
 sequenceDiagram
     participant P as Phone app
     participant H as Head unit app
     P->>H: connect: secure RFCOMM to the bridge's service UUID
-    P->>H: bridge.hello {"protocol": "0.2"}
-    H-->>P: protocol, server, limits, methods
-    loop each test
+    P->>H: bridge.hello {"protocol": "0.3", "heartbeatMs": 15000}
+    H-->>P: protocol, server, limits, methods, idleTimeoutMs
+    loop each test, or a heartbeat when quiet for 15 s
         P->>H: bridge.ping {"seq": 7, "payload": "abc"}
         H-->>P: seq, payload, count, uptimeMs
     end
-    Note over H: HMG-API: the head unit is shutting down
-    H-)P: bridge.closing {"reason": "shutdown", "closeInMs": 1000}
-    Note over P: hangs up at once,<br/>does not reconnect by itself
-    Note over H: closes after 1 s anyway
+    Note over H: HMG-API: the car is parked
+    H-)P: bridge.closing {"reason": "parked", "callBack": true}
+    Note over P: hangs up at once,<br/>listens for the head unit
+    Note over H: HMG-API: unparked,<br/>Android Auto up
+    H->>P: connect: the head unit calls the phone back
+    P->>H: bridge.hello, and on as above
 ```
 
 ## What it changes on the head unit
@@ -101,7 +108,8 @@ HMG-API's car on/off events only wake the app for a moment to note them in its l
 starts listening when your phone's Bluetooth connects to the car and Android Auto is up (or a
 minute later). It accepts only that phone, and stops when the phone disconnects, so nothing runs
 while no phone is connected. Before the head unit shuts down, and when the car is parked, it tells a
-connected phone it is closing, and stops. Removing the mod in the HMG-API app removes it completely.
+connected phone it is closing, and stops; when the car is back, it calls that phone back (3 tries at
+most). Removing the mod in the HMG-API app removes it completely.
 
 Any later change to how the car's software behaves goes through HMG-API's own hooks and patches,
 never by writing system files itself ([ADR 0007](docs/decisions/0007-hmgapi-mod-only.md)).
@@ -123,6 +131,7 @@ the [decisions](docs/decisions/) explain the choices behind them.
 | Talk to HMG-API's daemon (`hmgapid`) without its AGPL client library | [Hmgapid.java](hu/src/com/gen5w/bridge/hu/Hmgapid.java): one file, no dependencies |
 | React to the car turning off, parking or waking | [CarEvents.java](hu/src/com/gen5w/bridge/hu/CarEvents.java), [BridgeService.java](hu/src/com/gen5w/bridge/hu/BridgeService.java) |
 | Know when Android Auto connects | [AndroidAutoEvents.java](hu/src/com/gen5w/bridge/hu/AndroidAutoEvents.java) |
+| Reconnect by itself without calling a dead end: who calls whom, bounded retries, a heartbeat | [ADR 0008](docs/decisions/0008-reconnect-policy.md), [Link.java](phone/src/com/gen5w/bridge/phone/Link.java) (the phone), [BridgeService.java](hu/src/com/gen5w/bridge/hu/BridgeService.java) (the head unit), [Heartbeat.java](core/src/com/gen5w/bridge/core/Heartbeat.java), [Closing.java](core/src/com/gen5w/bridge/core/Closing.java) |
 | Start with the phone's Bluetooth connection instead of at boot | [AutoStart.java](hu/src/com/gen5w/bridge/hu/AutoStart.java), [ADR 0005](docs/decisions/0005-head-unit-starts-with-the-phone.md) |
 | Get files from the head unit onto a USB stick | [UsbExport.java](hu/src/com/gen5w/bridge/hu/UsbExport.java) and the root helper [save-usb.sh](hmgapi/bin/save-usb.sh), which checks everything it is given |
 | Keep logs safe to share (names hidden, addresses shortened) | [Redact.java](core/src/com/gen5w/bridge/core/Redact.java), [HLog.java](hu/src/com/gen5w/bridge/hu/HLog.java) |

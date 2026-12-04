@@ -26,6 +26,16 @@ final class Status {
     static volatile long autoSinceUptime;
     static volatile String auto = "off";
     static volatile String autoDetail = "";
+    /** Android Auto is connected (HMG-API's events; only known with automatic start on). */
+    static volatile boolean aaUp;
+
+    // calling the phone back (0.4.0, ADR 0008). Full addresses, in memory only.
+    /** The phone told "callBack: true" in our goodbye: Start calls it back. */
+    static volatile String owedPhone;
+    /** The phone that said goodbye itself: never called back until it connects again by itself. */
+    static volatile String noCallBack;
+    /** The last call-back decision, for the screen. */
+    static volatile String callBack = "";
 
     // the outgoing connection (the head unit connects to the phone)
     static volatile String reverse = "idle";
@@ -34,6 +44,8 @@ final class Status {
     // sessions (either direction)
     static volatile int sessions;
     static volatile ServerSession current;
+    /** The current session's phone (full address, in memory only); null when none. */
+    static volatile String currentAddress;
     static volatile String currentPeer = "";
     static volatile String currentDirection = "";
     static volatile long currentSinceUptime;

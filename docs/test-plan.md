@@ -2,9 +2,9 @@
 
 Manual tests of the Bluetooth echo proof of concept on the real car and phone. Run 1 (0.1.0, a
 NEMESIS package, 2026-12-04) passed tests 1, 2, 5 and a soak ([compatibility.md](compatibility.md));
-what is left, and what 0.2.0 and 0.3.0 add, is in Run 2 below. From 0.3.0 the head unit side is an
-HMG-API mod ([ADR 0007](decisions/0007-hmgapi-mod-only.md)). A test passes only when a run's logs
-show it.
+what is left, and what 0.2.0, 0.3.0 and 0.4.0 add, is in Run 2 below. From 0.3.0 the head unit side
+is an HMG-API mod ([ADR 0007](decisions/0007-hmgapi-mod-only.md)). A test passes only when a run's
+logs show it.
 
 ## Rules
 
@@ -34,7 +34,7 @@ show it.
 1. If an earlier Bridge POC (0.1.0 or 0.2.0, the NEMESIS package) is installed, uninstall it first:
    NEMESIS Manager > My Packages > Gen5W Bridge POC > Uninstall. It is the same app; removing the
    package later would remove the mod's app too.
-2. Unzip `gen5w-bridge-hmgapi-stick-0.3.0.zip` onto the top level of a USB stick, so `HMGAPI/` and
+2. Unzip `gen5w-bridge-hmgapi-stick-0.4.0.zip` onto the top level of a USB stick, so `HMGAPI/` and
    `README-BRIDGE-POC.txt` are at the root.
 3. With the car on and Android running, plug the stick in, open the HMG-API app > Check USB
    updates, and tap Gen5W Bridge POC. HMG-API warns that the author is not on its trusted list
@@ -44,24 +44,27 @@ show it.
 
 **Phone:**
 
-1. Copy `bridge-poc-phone-0.3.0.apk` to the phone and install it (it updates 0.1.0 or 0.2.0 in
+1. Copy `bridge-poc-phone-0.4.0.apk` to the phone and install it (it updates an earlier one in
    place). Allow installing from that source when Android asks.
 2. Open **Bridge POC** and allow **Nearby devices**.
 3. **Choose car**, and pick the car's entry from the paired devices.
 
 During every test keep the phone app in front with the screen on. Phase 1 has no background mode.
+Leave **Stay connected** off on the phone for tests 1 to 9; Run 2 step 9 tests it.
 
 ## The screens
 
 - Head unit, left column: Start listening, Stop, Connect to a phone…, Automatic start, Check crypto,
   Refresh probe, Save to USB, Close screen.
 - Head unit, right side: `SERVER` (stopped, waiting, registering, listening, connected, failed),
-  `SESSION` (the current connection, its direction and request count), `AUTO`, `REVERSE`, the probe
+  `SESSION` (the current connection, its direction and request count), `AUTO`, `REVERSE`,
+  `CALLBACK` (whom the head unit will call back, and a phone that said it should not), the probe
   (Bluetooth, HMG-API, the car's services), and the log.
 - Phone: Choose car / Connect / Disconnect; Hello / Ping x20 / Soak 5 min / Stop; Listen (car
-  connects) / Note… / TCP test / Share log. Note… writes a marker (Android Auto off, wired, wireless,
-  call started, and so on) into the log. The status area shows the last hello and the last ping summary
-  (min, median, p95 and max round-trip time).
+  connects) / Note… / TCP test / Share log; Stay connected. Note… writes a marker (Android Auto off,
+  wired, wireless, call started, and so on) into the log. The status area shows the last hello and
+  the last ping summary (min, median, p95 and max round-trip time), what Stay connected is doing, and
+  the car's Bluetooth link to the phone as the phone last heard it.
 - "Ping x20" sends 20 pings back to back. "Soak 5 min" sends 300 pings, one a second.
 
 ## Tests
@@ -174,8 +177,11 @@ With Android Auto running (wired, then wireless) and a soak running:
 1. During a soak, force-stop Bridge POC on the phone (Settings > Apps). Expect the head unit's
    session to end and `SERVER` back to LISTENING.
 2. During a soak, press **Stop** on the head unit. Expect the phone to say "the car closed the link:
-   the bridge was stopped on the head unit", not to connect again by itself, and Android Auto to
-   carry on. The head unit's log says `goodbye (stopped): the phone hung up as asked`.
+   the bridge was stopped on the head unit. It calls back when it is back.", not to connect again by
+   itself (Stay connected off), and Android Auto to carry on. The head unit's log says `goodbye
+   (stopped, will call back): the phone hung up as asked`. Press **Start** again: the head unit calls
+   the phone back (`call back: calling …`), which fails after 3 tries since the phone is not
+   listening (`reverse: … giving up`); that is expected here.
 
 - **PASS:** both sides recover, and Android Auto is unaffected.
 
@@ -187,9 +193,9 @@ With Android Auto running (wired, then wireless) and a soak running:
 
 - **PASS:** the app and its tile are gone, and everything works as in the baseline.
 
-## Run 2 (0.3.0)
+## Run 2 (0.4.0)
 
-What changed since run 1:
+0.3.0 never went to the car; run 2 uses 0.4.0. What changed since run 1:
 
 - 0.2.0 (never run on the car): a failed connect is tried again by itself (4 tries on the phone, 3
   from the head unit, about 1, 2 and 4 s apart); a session closed by the other side says so instead
@@ -200,6 +206,11 @@ What changed since run 1:
   Android Auto is up (HMG-API's projection events) or after 60 s; before the head unit shuts down,
   when the car is parked, and on **Stop**, the head unit tells the phone (`bridge.closing`,
   [protocol.md](protocol.md)) and the phone says why and does not connect again by itself.
+- 0.4.0 (protocol 0.3, [ADR 0008](decisions/0008-reconnect-policy.md)): the phone's **Stay connected**
+  switch reconnects by itself while the app is in front; the head unit calls the phone back when it
+  is back (Android Auto up, unparked, woken, Start after Stop); Disconnect on the phone tells the head
+  unit not to call back; a heartbeat notices a link that died silently (the phone pings a quiet link
+  every 15 s; the head unit cuts one silent for 45 s); one session at a time on each side.
 
 Install as above (uninstall the NEMESIS package first). On the phone, press **Note…** whenever
 something changes in the car (Android Auto started, wired or wireless, a call starts or ends, the
@@ -208,8 +219,10 @@ car turned off). Run 1 could not tell which Android Auto mode ran when; the note
 0. **At home first (optional):** on a PC on the phone's Wi-Fi, run
    `sh tools/mock-server/run.sh serve --bind <the PC's address> --close-after 30`, then the phone's
    **TCP test** to that address and **Soak 5 min**. After 30 s the phone should say "the car closed
-   the link: the head unit is shutting down" and stay disconnected. This checks the phone's side
-   without the car.
+   the link: the head unit is shutting down" and stay disconnected. Once more with
+   `--close-reason parked`: "the car is parked. It calls back when it is back." Then a TCP test and
+   **Disconnect** at once: the PC prints `the client is closing: disconnected on the phone`. This
+   checks the phone's side without the car.
 1. **The mod:** the tile opens the app. **Refresh probe**, then **Save to USB**. Expect the log
    line `saved to USB through HMG-API (the mod's save-usb service)`, and `BRIDGE/<time>/` on the
    stick. The report's `[HMG-API]` section should say `daemon: answers; this app is …`. If the save
@@ -227,10 +240,13 @@ car turned off). Run 1 could not tell which Android Auto mode ran when; the note
    1. Head unit: switch **Automatic start** on. `AUTO` says it is waiting for a paired phone.
    2. Android Auto not running: turn the phone's Bluetooth off, wait 10 s, turn it on. The car
       reconnects to it. Within a few seconds the log says `auto: … connected; listening once Android
-      Auto is up, or in 60 s`; 60 s later `auto: listening now for … (no Android Auto event in 60 s)`.
+      Auto is up, or in 60 s`; 60 s later `auto: listening now for … (no Android Auto event in 60 s)`
+      and `call back: calling …`. With Stay connected off the phone is not listening, so that call
+      fails after 3 tries (`reverse: … giving up`): expected.
    3. Phone: **Connect**, **Ping x20**. Expect 20 of 20.
-   4. Phone: **Disconnect**, then turn its Bluetooth off. Expect `auto: … disconnected; stopping
-      after … s` and `service: destroyed`.
+   4. Phone: **Disconnect**, then turn its Bluetooth off. Expect `call back: … said goodbye (user, no
+      call back); the head unit waits for it`, then `auto: … disconnected; stopping after … s` and
+      `service: destroyed`.
    5. With Automatic start still on, turn the car off, wait for the head unit to shut down fully,
       turn it on, and start wireless Android Auto as usual. Expect `auto: Android Auto connected …
       s after the phone; listening in 5 s`, then `auto: listening now for … (Android Auto
@@ -241,27 +257,59 @@ car turned off). Run 1 could not tell which Android Auto mode ran when; the note
    6. If a second paired phone is around: connect it to the car too, and try **Connect** from its
       Bridge POC app. Expect it refused (`server: refused … not the phone that is connected`).
    7. Leave Automatic start on for step 6.
-6. **The car closes the link** (Automatic start on, the phone connected to the bridge with a soak
-   running, the phone app in front). For each, note what the phone shows and when its Bluetooth
-   dropped, and **Save to USB** afterwards (the head unit's log keeps the lines across a restart):
-   1. **Stop** on the head unit: covered by test 8.2.
+6. **The car closes the link and calls back** (Automatic start on; on the phone **Stay connected**
+   on, connected to the bridge with a soak running, the app in front). For each, note what the
+   phone shows and when its Bluetooth dropped, and **Save to USB** afterwards (the head unit's log
+   keeps the lines across a restart):
+   1. **Stop** on the head unit: covered by test 8.2, and by step 9.4 with Stay connected.
    2. **Parked:** stop in P, turn the car off, and get out (the driver's door open). Expect on the
-      head unit `car event: parked`, `goodbye (parked): the phone hung up as asked …` and `car:
-      parked; stopped, still following …`; on the phone "the car closed the link: the car is
-      parked". Get back in and turn the car on: expect `car event: unparked` (or `wake`), then
-      `auto: the car is on again, … still connected; listening once Android Auto is up, or in 60 s`.
+      head unit `car event: parked`, `goodbye (parked, will call back): the phone hung up as asked
+      …` and `car: the car is parked; stopped, still following …`; on the phone "the car closed the
+      link: the car is parked. It calls back when it is back." and Stay connected "the car will call
+      back: listening". Get back in and turn the car on: expect `car event: unparked` (or `wake`),
+      then either `auto: the car is on again, Android Auto still up; listening and calling back in
+      1000 ms` or `… listening once Android Auto is up, or in 60 s`, then `call back: calling …`, and
+      the phone connected again **without touching it**. Note how long that took.
    3. **Shutdown:** stay in the car with the phone, turn the car off, and wait for the screen to go
       off (open the door if it waits for that). Expect `car event: shutdown` and `goodbye
-      (shutdown): …` in the head unit's log after the next start, and on the phone "the car closed
-      the link: the head unit is shutting down". If the phone shows a plain disconnect instead, the
-      car's Bluetooth went before the event (open question 20).
+      (shutdown, no call back): …` in the head unit's log after the next start, and on the phone
+      "the car closed the link: the head unit is shutting down". If the phone shows a plain
+      disconnect instead, the car's Bluetooth went before the event (open question 20). Turn the
+      car on again: whether the car's Bluetooth reconnects (the phone's `the car's Bluetooth
+      connected`) or stayed up (a `wake` event on the head unit), expect the head unit to call back
+      once Android Auto is up, and the phone connected again by itself.
    4. Note the order of the car events seen in 2 and 3, and whether the phone's Bluetooth stayed
-      connected after the car was off.
+      connected after the car was off (the phone's status line "Car's Bluetooth").
 7. **Without calls and media** (open question 8b): in the phone's Bluetooth settings for the car,
    turn off Phone calls and Media audio (and Android Auto), then **Connect** from Bridge POC with the
    head unit listening. Note whether it connects. Turn them back on afterwards.
-8. Test 9 (remove the mod) last, only if you want to; otherwise keep 0.3.0 installed, with
+8. Test 9 (remove the mod) last, only if you want to; otherwise keep 0.4.0 installed, with
    Automatic start off unless it behaved well.
+9. **Stay connected** ([ADR 0008](decisions/0008-reconnect-policy.md); Automatic start on, Android
+   Auto running, the phone app in front). Press **Note…** at each change.
+   1. **Switch on:** with the head unit listening and the phone disconnected, tap **Stay
+      connected**. Expect the phone to connect within a few seconds (`connect (stay connected)`),
+      and the hello to end with `idle cut 45 s`.
+   2. **The car's Bluetooth goes and comes back:** turn the phone's Bluetooth off for 10 s, then on.
+      Expect the phone's status "the car's Bluetooth is off: waiting", then `the car's Bluetooth
+      connected`, Stay connected "listening; the head unit calls once Android Auto is up", and on the
+      head unit `call back: calling …` once Android Auto is back. The phone connects again without a
+      tap. Note how long from Bluetooth on to connected.
+   3. **A silent drop (optional):** with a session up and no soak, walk away with the phone until the
+      car's Bluetooth is about to drop, wait 30 s, then come back. Expect on the phone `heartbeat: 2
+      pings in a row had no answer` (or a plain end), then `connect (the link dropped)` tries; on the
+      head unit `heartbeat missed` if it noticed first. Back in range within a minute, the phone
+      reconnects by itself. Note what happened, in what order, and how long it took.
+   4. **Stop and Start** on the head unit: Stop, wait 10 s, Start. Expect the phone to say the car
+      closed the link, Stay connected "the car will call back: listening", and after Start `call back:
+      calling … (started again)` and the phone connected again by itself.
+   5. **Disconnect on the phone:** expect on the head unit `call back: … said goodbye (user, no call
+      back)` and `CALLBACK … said goodbye: not called back`, and the phone staying disconnected with
+      "nothing automatic until Connect". Then park and unpark the car (or Stop and Start): expect
+      `call back: not calling …: it said goodbye itself`, and nothing on the phone. **Connect** on the
+      phone works as usual and lifts it.
+   6. Throughout, look for `refused, a session is already open` on either side (both dialled at
+      once) and note whether the phone sorted it out by itself.
 
 ## Coverage of design section 15
 
@@ -275,8 +323,8 @@ car turned off). Run 1 could not tell which Android Auto mode ran when; the note
 | Bluetooth HFP phone call | 6 |
 | Switch media source / navigation prompt | 6 |
 | Unplug/replug USB | 3 (extra) |
-| Wireless disconnect/reconnect | 4 (extra) |
-| Ignition off / sleep / QuickBoot | 7; run 2 step 6 (parked, shutdown) |
+| Wireless disconnect/reconnect | 4 (extra); the bridge's own reconnect: run 2 step 9 |
+| Ignition off / sleep / QuickBoot | 7; run 2 step 6 (parked, shutdown, call back) |
 | Phone app killed / phone reboot | 8 (killed); reboot not covered in Phase 1 |
 | HU app killed / bridge crashes | 8 (Stop); a real crash is not provoked |
 | Bluetooth disabled / permissions revoked | 7 (Bluetooth off) |
@@ -296,7 +344,8 @@ Copy for each session into `logs/` (ignored by git).
 Date / time:
 Head unit software:            HMG-API:          NEMESIS (if installed):
 Phone model / Android / AA app:
-Bridge POC: head unit 0.3.0 (HMG-API mod), phone 0.3.0
+Bridge POC: head unit 0.4.0 (HMG-API mod), phone 0.4.0
+Stay connected (phone): off | on
 Role: head unit listens | phone listens
 Automatic start: off | on
 
@@ -317,6 +366,7 @@ Automatic start: off | on
 | R2.5 auto (AA event / 60 s) | |  |                                   |       |
 | R2.6 parked / shutdown | |       |                                   |       |
 | R2.7 no calls/media |   |        |                                   |       |
+| R2.9 stay connected (switch, Bluetooth, drop, Stop/Start, Disconnect) | | | |  |
 
 Car events seen (order, time):
 Files kept: BRIDGE/<time>/ from the stick, phone log(s):

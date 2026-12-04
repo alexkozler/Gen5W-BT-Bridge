@@ -14,6 +14,8 @@ java/lang/Boolean
 java/lang/Boolean.FALSE:Ljava/lang/Boolean;
 java/lang/Boolean.TRUE:Ljava/lang/Boolean;
 java/lang/Boolean.booleanValue:()Z
+java/lang/Boolean.equals:(Ljava/lang/Object;)Z
+java/lang/Boolean.valueOf:(Z)Ljava/lang/Boolean;
 java/lang/Byte
 java/lang/Character.digit:(CI)I
 java/lang/Character.forDigit:(II)C
@@ -41,8 +43,10 @@ java/lang/Long.valueOf:(J)Ljava/lang/Long;
 java/lang/Math.abs:(D)D
 java/lang/Math.ceil:(D)D
 java/lang/Math.max:(II)I
+java/lang/Math.max:(JJ)J
 java/lang/Math.min:(DD)D
 java/lang/Math.min:(II)I
+java/lang/Math.min:(JJ)J
 java/lang/Math.rint:(D)D
 java/lang/Number
 java/lang/Number.doubleValue:()D

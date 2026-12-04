@@ -14,11 +14,12 @@ import java.util.Random;
 import java.util.UUID;
 
 /**
- * The reversed transport role, for the case where the head unit cannot register a listener: the
- * phone listens (its app's "Listen" button) and the head unit connects out to it, once, when the
- * owner taps "Connect to a phone". The head unit still answers the protocol and the phone still
- * asks, so the phone's code does not change with the direction. A failed try is repeated, TRIES in
- * all, with growing pauses (Retry), as on the phone; stop() cancels them.
+ * The reversed transport role: the phone listens (its app's "Listen" button, or "Stay connected")
+ * and the head unit connects out to it, when the owner taps "Connect to a phone", or to call the
+ * phone back when the head unit is back (BridgeService.callBack, ADR 0008). The head unit still
+ * answers the protocol and the phone still asks, so the phone's code does not change with the
+ * direction. A failed try is repeated, TRIES in all, with growing pauses (Retry), as on the phone;
+ * then it gives up (no loop); stop() cancels them.
  */
 final class RfcommReverse {
     private static final int TRIES = 3;
@@ -26,6 +27,7 @@ final class RfcommReverse {
     private Thread thread;
     private volatile BluetoothSocket socket;
     private volatile boolean stopping;
+    private String again; // guarded by this: start() came while the last run was stopping
 
     synchronized boolean running() {
         return thread != null && thread.isAlive();
@@ -33,19 +35,34 @@ final class RfcommReverse {
 
     synchronized void start(final String address) {
         if (running()) {
-            HLog.w("reverse: already connecting or connected");
+            if (stopping) {
+                again = address; // the ending run starts a new one (Stop, then Start at once)
+                HLog.i("reverse: connecting once the last run has ended");
+            } else {
+                HLog.w("reverse: already connecting or connected");
+            }
             return;
         }
+        begin(address);
+    }
+
+    private void begin(final String address) { // caller holds this
         stopping = false;
         thread = new Thread("bridge-rfcomm-reverse") {
             public void run() {
                 connect(address);
+                synchronized (RfcommReverse.this) {
+                    String a = again;
+                    again = null;
+                    if (a != null) begin(a);
+                }
             }
         };
         thread.start();
     }
 
     synchronized void stop() {
+        again = null;
         stopping = true;
         StreamConnection.quietClose(socket);
         if (thread != null) thread.interrupt(); // ends a pause between tries

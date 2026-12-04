@@ -14,9 +14,10 @@ public final class Protocol {
 
     /**
      * Protocol version (major.minor). A peer with another major version is refused in bridge.hello.
-     * 0.2 added the server's bridge.closing notice (Closing); a 0.1 client ignores it.
+     * 0.2 added the server's bridge.closing notice (Closing); a 0.1 client ignores it. 0.3 lets the
+     * client send bridge.closing too, adds its callBack hint, and the heartbeat (Heartbeat).
      */
-    public static final String VERSION = "0.2";
+    public static final String VERSION = "0.3";
 
     /**
      * The bridge's own RFCOMM service UUID, generated at random for this project on 2026-12-03.
@@ -51,4 +52,10 @@ public final class Protocol {
 
     /** After this many rate-limited requests in one connection the server hangs up. */
     public static final int MAX_RATE_REJECTS = 200;
+
+    /**
+     * A connection must complete bridge.hello within this many ms of opening, or the server hangs
+     * up (0.3): one silent connection must not hold the server's only session.
+     */
+    public static final long HELLO_TIMEOUT_MS = 10000;
 }
