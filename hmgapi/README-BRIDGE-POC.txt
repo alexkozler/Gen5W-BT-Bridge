@@ -11,8 +11,9 @@ It does not start by itself unless you switch on "Automatic start":
 then, when a paired phone's Bluetooth connects to the car, it waits for
 Android Auto to come up (60 s at most), listens for that phone only, and
 stops when the phone disconnects. With it off, nothing runs until you
-press "Start listening". It never turns Bluetooth on or off, scans,
-pairs, or changes Bluetooth settings.
+press "Start listening" (HMG-API's car on/off events only wake the app
+for a moment to note them in its log). It never turns Bluetooth on or
+off, scans, pairs, or changes Bluetooth settings.
 Before the head unit shuts down, and when the car is parked (off, in P,
 driver out), it tells the connected phone it is closing and stops.
 Do everything parked.
