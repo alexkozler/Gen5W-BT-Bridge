@@ -61,6 +61,8 @@ final class BtProbe {
             b.append("exists ").append(f).append(": ").append(x.exists() ? (x.isDirectory() ? "yes (folder)" : "yes") : "no or not visible").append('\n');
         }
 
+        b.append("\n[Car services]\n").append(carServices());
+
         b.append("\n[Bluetooth adapter]\n");
         BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
         if (a == null) {
@@ -114,6 +116,39 @@ final class BtProbe {
         String crypto = CryptoCheck.last;
         if (crypto.length() > 0) b.append('\n').append(crypto);
         return b.toString();
+    }
+
+    /**
+     * The car maker's system services (names starting "com.hkmc"), like `adb shell service list`
+     * (design section 14, Phase 0 diagnostics): each one's name and the interface name its Binder
+     * reports. No method of theirs is called. For open question 15b: whether the services a vehicle
+     * read or setting would go through exist on this head unit and are visible to an ordinary app.
+     * Reflection: ServiceManager is not in the public API.
+     */
+    static String carServices() {
+        try {
+            Class<?> sm = Class.forName("android.os.ServiceManager");
+            String[] names = (String[]) sm.getMethod("listServices").invoke(null);
+            if (names == null) return "service list: null\n";
+            List<String> ours = new ArrayList<String>();
+            for (String n : names) if (n != null && n.startsWith("com.hkmc")) ours.add(n);
+            java.util.Collections.sort(ours);
+            StringBuilder b = new StringBuilder();
+            b.append(names.length).append(" services in all, ").append(ours.size()).append(" named com.hkmc.*\n");
+            for (String n : ours) {
+                String desc;
+                try {
+                    android.os.IBinder binder = (android.os.IBinder) sm.getMethod("checkService", String.class).invoke(null, n);
+                    desc = binder == null ? "not reachable" : binder.getInterfaceDescriptor();
+                } catch (Exception e) {
+                    desc = "interface name not readable (" + e.getClass().getSimpleName() + ")";
+                }
+                b.append(n).append(": ").append(desc).append('\n');
+            }
+            return b.toString();
+        } catch (Exception e) {
+            return "service list not readable: " + e.getClass().getSimpleName() + "\n";
+        }
     }
 
     /**

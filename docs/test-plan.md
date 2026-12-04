@@ -191,7 +191,9 @@ fix that.
 2. **Retries (watch only):** if a Connect needs more than one try, the phone log says `try 2 of 4`.
    Nothing to provoke; just keep the logs.
 3. **Check crypto** (head unit), then **Save to USB**. The report gets a `[Crypto check]` section; it
-   decides the authentication scheme ([ADR 0006](decisions/0006-app-level-authentication.md)).
+   decides the authentication scheme ([ADR 0006](decisions/0006-app-level-authentication.md)). The
+   report's `[Car services]` section lists the car's own `com.hkmc.*` system services by name (nothing
+   is called): a first check for the climate, battery and ambient light demo (open question 15d).
 4. **Automatic start** ([ADR 0005](decisions/0005-head-unit-starts-with-the-phone.md)):
    1. Head unit: switch **Automatic start** on. `AUTO` says ON, waiting for a paired phone.
    2. Turn the phone's Bluetooth off, wait 10 s, turn it on. The car reconnects to it. Within a few
