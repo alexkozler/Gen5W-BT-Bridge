@@ -1,22 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Gen5W Bridge, head unit side, proof of concept: a Bluetooth RFCOMM echo service and a
-     read-only Bluetooth diagnostics screen. No vehicle data, no commands, no network, no root
-     (except NEMESIS's root channel to copy the diagnostics to a USB stick), no start at boot.
-     Starts by itself only with automatic start switched on (AutoStart), when a paired phone connects. -->
+     read-only Bluetooth diagnostics screen, installed as an HMG-API mod (hmgapi/mod.json). No
+     vehicle data, no commands, no network, no root of its own (the mod's save-usb service copies
+     the diagnostics to a USB stick), no start at boot. Starts by itself only with automatic start
+     switched on (AutoStart), when a paired phone connects. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.gen5w.bridge.hu"
-    android:versionCode="2"
-    android:versionName="0.2.0">
+    android:versionCode="3"
+    android:versionName="0.3.0">
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
     <!-- Listening on and connecting RFCOMM sockets, reading the adapter and the bonded devices.
          Not BLUETOOTH_ADMIN: the app never scans, changes Bluetooth settings or turns Bluetooth on.
-         Not INTERNET: Phase 1 opens no network socket on the head unit. -->
+         Not INTERNET: the head unit app opens no network socket (HMG-API's daemon is a local
+         socket, which needs no permission). -->
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <application
         android:label="@string/app_name"
         android:theme="@android:style/Theme.Holo.NoActionBar"
         android:allowBackup="false">
-        <!-- The test screen. Opened from NEMESIS Manager (the package's component); no launcher icon. -->
+        <!-- The test screen. Opened from its tile in the app menu (mod.json provides.launcher). -->
         <activity
             android:name=".BridgeActivity"
             android:label="@string/app_name"
@@ -28,7 +30,7 @@
             </intent-filter>
         </activity>
         <!-- Owns the RFCOMM listener and sessions, so they go on while Android Auto is in front.
-             Started only from the test screen; not exported. -->
+             Started from the test screen or by the receivers below; not exported. -->
         <service
             android:name=".BridgeService"
             android:exported="false" />
@@ -41,6 +43,27 @@
             <intent-filter>
                 <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
                 <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
+            </intent-filter>
+        </receiver>
+        <!-- HMG-API's Android Auto events (mod.json projection.events): when automatic start may
+             listen. Disabled here and switched with AutoStart. -->
+        <receiver
+            android:name=".AndroidAutoEvents"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="hmgapi.intent.action.PROJECTION" />
+            </intent-filter>
+        </receiver>
+        <!-- HMG-API's car events (mod.json car_events): tell the phone and stop before the head unit
+             shuts down or when the car is parked. Only a sender holding DEVICE_POWER (HMG-API as
+             root, or the system) can reach it. -->
+        <receiver
+            android:name=".CarEvents"
+            android:permission="android.permission.DEVICE_POWER"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="hmgapi.intent.action.CAR_EVENT" />
             </intent-filter>
         </receiver>
     </application>

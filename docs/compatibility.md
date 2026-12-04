@@ -8,16 +8,17 @@ A row turns into "works" only with a dated test-plan run that shows it.
 | Item | Built for | Checked |
 | --- | --- | --- |
 | Android | 4.4.2, API 19 (minSdk = targetSdk = 19) | APK verified for API 19 by apksig; ran on the car 2026-12-04 |
-| Install | NEMESIS 1.16.8 or later, app-only package, descriptor 1.1 | Descriptor checked by `tests/check_nemesis_data.py`; installed and launched from NEMESIS 2026-12-04 (NEMESIS version not recorded) |
-| HMG-API | Not used in Phase 1 | – |
+| Install | From 0.3.0: an HMG-API mod, HMG-API 1.1.0 or later; NEMESIS not needed ([ADR 0007](decisions/0007-hmgapi-mod-only.md)) | `mod.json` checked by `tests/check_mod.py`, signature verified by `tools/modsign`; not installed on the car yet. 0.1.0 (a NEMESIS package) installed and launched from NEMESIS 2026-12-04 |
+| HMG-API | The daemon (`whoami`, starting the mod's `save-usb` service), projection events, car events (`parked`, `unparked`, `shutdown`, `wake`). HMG-API's map for this car (Ioniq 5, US, 260903) is unchecked upstream | Installed on the car (`/data/hmgapi` exists, 2026-12-04), version not recorded; run 2 checks each use |
 | Permission | `android.permission.BLUETOOTH` only | `tests/check_hu_scope.sh` |
-| Starting by itself | Only with Automatic start switched on (0.2.0): with the phone's Bluetooth connection, never at boot | Not run on the car yet |
+| Starting by itself | Only with Automatic start switched on (from 0.2.0): with the phone's Bluetooth connection, never at boot; from 0.3.0 once Android Auto is up, or after 60 s | Not run on the car yet |
+| Stopping with the car | From 0.3.0: on HMG-API's `shutdown` and `parked` events, after telling the phone (`bridge.closing`) | The head unit side's goodbye is covered by `tests/core.sh`; the phone's handling is not run yet (at home: the PC mock server's `--close-after`); not run on the car yet |
 | Bluetooth API | Stock `BluetoothAdapter`, secure RFCOMM | **Works on Gen5W**, both roles (2026-12-04): the service record registers, the phone connects in, the head unit connects out |
 | Owner's car | 2022 Ioniq 5 SEL, US, software 260903 | Tests 1, 2, 5 and a 5-minute soak passed 2026-12-04 |
 | Other Gen5W cars | Not targeted yet | – |
 
-Other mods: the package changes nothing outside its own app, so it should not conflict with other
-NEMESIS packages or HMG-API mods. It does use Bluetooth next to the factory apps, which is exactly
+Other mods: the mod changes nothing outside its own app, so it should not conflict with other
+HMG-API mods or NEMESIS packages. It does use Bluetooth next to the factory apps, which is exactly
 what the coexistence tests check.
 
 ## Phone
@@ -42,7 +43,7 @@ Copy into the test log ([test-plan.md](test-plan.md)); keep the log private.
 | Date | 2026-12-04 |
 | Head unit software (Settings > General > Software info) | 260903 (build KVT49L, incremental eng.vmadmin.20260903.161833) |
 | NEMESIS version | Installed; version not recorded |
-| HMG-API version (or "not installed") | Installed (`/data/hmgapi` exists); version not recorded |
+| HMG-API version (or "not installed") | Installed (`/data/hmgapi` exists); version not recorded. 0.3.0 needs 1.1.0 or later |
 | Other packages and mods installed | Not recorded |
 | Phone model | Google Pixel 9 Pro |
 | Phone Android version and security patch | Android 17 (API 37); patch not recorded |

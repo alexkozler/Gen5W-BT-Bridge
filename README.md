@@ -27,8 +27,8 @@ What has been checked, and on what, is in [compatibility.md](docs/compatibility.
 
 ## What it is made of
 
-- **Head unit app** (Android 4.4, installed as a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package):
-  offers a Bluetooth service that only paired phones can reach, and answers.
+- **Head unit app** (Android 4.4, installed as an [HMG-API](https://github.com/Open-HMG/HMG-API) mod,
+  from 0.3.0): offers a Bluetooth service that only paired phones can reach, and answers.
 - **Phone app** (Android 8 and later): connects to it through the car's existing Bluetooth pairing.
 - **Protocol**: small JSON messages over a secure Bluetooth RFCOMM connection
   ([protocol.md](docs/protocol.md)).
@@ -37,16 +37,26 @@ Both apps share one plain-Java core, tested on a PC.
 
 ## What it changes on the head unit
 
-Nothing outside its own app. It asks Android for Bluetooth only (no internet, no storage beyond its
-own) and changes no setting. It does not start by itself unless you switch on **Automatic start** on
-its screen: then it starts listening when your phone's Bluetooth connects to the car, accepts only
-that phone, and stops when the phone disconnects, so nothing runs while no phone is connected.
-Uninstalling it through NEMESIS Manager removes it completely.
+Nothing outside its own mod. It asks Android for Bluetooth only (no internet, no storage beyond its
+own) and changes no setting, no system file and no firmware. Besides the app and its tile, the mod
+has one small root script that copies the app's log to a USB stick when you press **Save to USB**
+(an app cannot write to the stick on this head unit), and it listens to HMG-API's Android Auto and
+car on/off events.
+
+It does not start by itself unless you switch on **Automatic start** on its screen: then it starts
+listening when your phone's Bluetooth connects to the car and Android Auto is up (or a minute
+later), accepts only that phone, and stops when the phone disconnects, so nothing runs while no
+phone is connected. Before the head unit shuts down, and when the car is parked, it tells the phone
+it is closing and stops. Removing the mod in the HMG-API app removes it completely.
+
+Any later change to how the car's software behaves goes through HMG-API's own hooks and patches,
+never by writing system files itself ([ADR 0007](docs/decisions/0007-hmgapi-mod-only.md)).
 
 ## Trying it
 
 The test apps are not released. To try them, build them (below), then follow
 [test-plan.md](docs/test-plan.md): it covers installing, each test, and what to save afterwards.
+The head unit needs HMG-API 1.1.0 or later; NEMESIS is not needed.
 
 ## Reporting a problem
 
@@ -58,7 +68,8 @@ Look through them before attaching them to an [issue](https://github.com/alexkoz
 
 The build runs on Linux, on Windows with WSL, or in Docker, without Gradle. It needs the same build
 tools as [Gen5W-Drawer](https://github.com/alexkozler/Gen5W-Drawer) (not in git) and an Android SDK
-for the phone app. [build.md](docs/build.md) has the steps.
+for the phone app. It signs the apps and the mod with your own keys, made on the first build.
+[build.md](docs/build.md) has the steps.
 
 ## Documents
 
@@ -71,7 +82,8 @@ for the phone app. [build.md](docs/build.md) has the steps.
 
 No license has been chosen for this project yet.
 
-It relies on [NEMESIS](https://github.com/xwtk/hmg_nemesis) by xwtk for installing on the head unit,
-and is designed to work with [HMG-API](https://github.com/Open-HMG/HMG-API) later, for vehicle data.
+It relies on [HMG-API](https://github.com/Open-HMG/HMG-API) for installing on the head unit, its car
+and Android Auto events, and later vehicle data. Versions 0.1.0 and 0.2.0 were installed with
+[NEMESIS](https://github.com/xwtk/hmg_nemesis) by xwtk.
 Learnings from [EQ Engine](https://github.com/alexkozler/Gen5W-EQ-Engine) and
 [Gen5W-Drawer](https://github.com/alexkozler/Gen5W-Drawer) shaped how it is built.

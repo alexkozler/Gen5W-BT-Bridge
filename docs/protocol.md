@@ -1,11 +1,15 @@
-# Bridge protocol 0.1
+# Bridge protocol 0.2
 
-The contract between the head unit and the phone for the Phase 1 proof of concept. It carries no
-vehicle data and no commands, and has no authentication. Version 0.x makes no compatibility promise:
-expect breaking changes in Phase 2.
+The contract between the head unit and the phone for the proof of concept. It carries no vehicle
+data and no commands, and has no authentication. Version 0.x makes no compatibility promise: expect
+breaking changes in Phase 2.
+
+0.2 (bridge 0.3.0) added one thing to 0.1: the head unit's `bridge.closing` notice before it ends a
+session. A 0.1 client ignores it, and the head unit closes anyway when the time is up, so the two
+versions work together (`bridge.hello` accepts any 0.x).
 
 The reference implementation is `core/` (Java, shared by both apps). The golden cases in
-`protocol/fixtures/echo-0.1.jsonl` are part of this contract: any other implementation must pass them.
+`protocol/fixtures/echo-0.2.jsonl` are part of this contract: any other implementation must pass them.
 
 ## Transport
 
@@ -57,9 +61,8 @@ escape U+2028 and U+2029 as ` ` and ` `.
   `message`, and optional `data`.
 - Unknown members are ignored.
 
-Requests go from the phone to the head unit only, in 0.1. The server ignores notifications and
-responses from the client. Server-to-client notifications are allowed by the framing but none are
-defined in 0.1.
+Requests go from the phone to the head unit only. The server ignores notifications and responses
+from the client. The server sends one notification, `bridge.closing` (below).
 
 ## Methods
 
@@ -77,8 +80,8 @@ Params (all optional):
 Result:
 
 ```json
-{"protocol":"0.1",
- "server":{"name":"Gen5W Bridge POC (head unit)","version":"0.1.0","platform":"android-19"},
+{"protocol":"0.2",
+ "server":{"name":"Gen5W Bridge POC (head unit)","version":"0.3.0","platform":"android-19"},
  "instance":"3f9a0c1d2b4e5f60","connection":"a1b2c3d4e5f60718",
  "transport":"rfcomm","auth":"none",
  "methods":["bridge.hello","bridge.ping"],
@@ -88,7 +91,7 @@ Result:
 - `instance`: 16 random hex digits, new each time the head unit's service process starts. A change
   tells the phone the server restarted.
 - `connection`: 16 random hex digits, new for each connection.
-- `auth`: always `"none"` in 0.1. Phase 2 adds pairing; a client must not send anything sensitive
+- `auth`: always `"none"` in 0.x. Phase 2 adds pairing; a client must not send anything sensitive
   over a connection whose `auth` is `"none"`.
 
 `server` is for logs and the screen; a client must not change behavior based on it.
@@ -117,9 +120,34 @@ Result: `seq` and `payload` echoed back if they were sent, plus
 {"jsonrpc":"2.0","id":7,"result":{"seq":7,"payload":"abc","count":7,"uptimeMs":5123456,"instance":"3f9a0c1d2b4e5f60"}}
 ```
 
+### `bridge.closing` (notification, head unit to phone; since 0.2)
+
+The head unit is about to end the session. It sends this, waits up to `closeInMs` for the phone to
+hang up, then closes the connection itself.
+
+| Name | Type | Meaning |
+| --- | --- | --- |
+| `reason` | string | `shutdown`: the head unit is about to shut down (the car's system turning off). `parked`: the car is off, in P, and the driver got out. `stopped`: the bridge was stopped on the head unit's screen. A client shows any other value as a short word only, and must accept new ones |
+| `closeInMs` | integer | How long the head unit waits for the phone to hang up (1000 today) |
+
+```json
+{"jsonrpc":"2.0","method":"bridge.closing","params":{"reason":"shutdown","closeInMs":1000}}
+```
+
+The phone then:
+
+- hangs up at once, without waiting for answers still outstanding (they fail as on any close);
+- does not connect again by itself: the reason says the car is going away, and a retry would only
+  fail or keep the head unit busy while it shuts down;
+- shows the reason ("the car is parked", "the head unit is shutting down").
+
+The head unit sends it when it can (HMG-API's `shutdown` and `parked` car events, and Stop on its
+screen). When the link drops first (the phone's Bluetooth goes off, the car cuts power), no notice
+comes and the session simply ends.
+
 ## Errors
 
-| Code | Meaning | Used in 0.1 |
+| Code | Meaning | Used in 0.2 |
 | --- | --- | --- |
 | -32700 | Parse error: not strict JSON, or not UTF-8 | yes |
 | -32600 | Invalid request: bad envelope, batch, bad id | yes |
@@ -158,9 +186,11 @@ Error messages are for logs and people. Clients act on the code only.
   After a timeout or a reconnect the client calls `bridge.hello` and, in later versions, reads
   current state before the user decides to try again.
 - On disconnect, everything shown from the connection is marked stale at once.
-- Reconnecting is manual in Phase 1. Phase 2 adds bounded backoff with jitter.
+- Reconnecting after a session ends is manual in 0.3.0 (connecting itself is tried up to 4 times,
+  with growing pauses). After `bridge.closing`, never reconnect by itself until the car is back
+  (its Bluetooth connects again).
 
-## Changes planned for Phase 2 (not part of 0.1)
+## Changes planned for Phase 2 (not part of 0.2)
 
 - Application-level pairing and an authenticated session before any vehicle method. `auth` reports
   the scheme.

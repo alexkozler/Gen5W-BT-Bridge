@@ -1,6 +1,6 @@
 # Building
 
-`build.sh` runs every offline check, then builds both apps and the NEMESIS package. It needs Linux,
+`build.sh` runs every offline check, then builds both apps and the HMG-API mod. It needs Linux,
 WSL or Docker, the build tools below, and the Android SDK pieces the phone app is built against
 ([ADR 0004](decisions/0004-toolchain-no-gradle.md)). No Gradle.
 
@@ -55,17 +55,22 @@ never runs the Android CLI.
 
 To remove it all: `docker volume rm bridge-android-sdk`.
 
-## Signing key
+## Keys
 
-`keys/bridge-poc.keystore` (not in git) signs both test apps. The first build makes it only when asked:
+Two keys in `keys/` (not in git):
+
+| File | Signs | If it is lost |
+| --- | --- | --- |
+| `bridge-poc.keystore` | Both test apps | An update installs over an installed app only when it is signed with the same key: remove both apps first. A test key with a fixed password (`bridgepoc`), fine for a proof of concept and not for anything released |
+| `hmgapi-author.key` | The HMG-API mod (ECDSA P-256, made by `tools/modsign`) | The mod's UUID comes from this key, so a new key makes a different mod to HMG-API: remove the old one first. Not Shortcut Drawer's key, on purpose |
+
+The first build makes whichever is missing only when asked:
 
 ```sh
 BRG_NEW_KEY=1 sh build.sh
 ```
 
-**Back it up.** An update installs over an installed app only when it is signed with the same key.
-With a new key, uninstall both apps first. It is a test key with a fixed password (`bridgepoc`),
-fine for a proof of concept and not for anything released.
+**Back both up**, outside the repo folder.
 
 ## Build
 
@@ -83,16 +88,22 @@ MSYS_NO_PATHCONV=1 docker run --rm \
 
 ### What it does
 
-1. **Version check.** `hu/pkg/NEMESIS.data`'s `package-version` must match both `Version.java` files,
-   both manifests and the stick README's first line.
+1. **Version check.** `hmgapi/mod.json`'s `version` must match both `Version.java` files, both
+   manifests and the stick README's first line.
 2. **Checks** (also runnable on their own):
-   - `sh tests/core.sh`: the core's tests (212 checks, including the golden fixtures) and the API-19
-     surface check. After a deliberate change to the core's `java.*` use, check each new line exists
-     on API 19, then run `sh tests/core.sh --accept`.
-   - `python3 tests/check_nemesis_data.py hu/pkg/NEMESIS.data`: descriptor limits, app-only scope.
-   - `sh tests/check_hu_scope.sh`: the head unit app asks only for `BLUETOOTH`; no insecure RFCOMM
-     calls, no Broadcom or OEM classes, no Bluetooth state changes, no vehicle or network access,
-     root only in `UsbExport`.
+   - `sh tests/core.sh`: the core's tests (including the golden fixtures) and the API-19 surface
+     check. After a deliberate change to the core's `java.*` use, check each new line exists on
+     API 19, then run `sh tests/core.sh --accept`.
+   - `sh tests/check_hu_scope.sh`: the head unit app asks only for `BLUETOOTH`; only the allowed
+     exported components and broadcasts (the two disabled automatic-start receivers, `CarEvents`
+     behind `DEVICE_POWER`); no insecure RFCOMM calls, no Broadcom or OEM classes, no Bluetooth
+     state changes, no vehicle or network access; `hmgapid` only for `whoami` and starting
+     `save-usb`; root only in `UsbExport`'s NEMESIS fallback.
+   - `save-usb.sh` parsed by `dash`, `bash` and `mksh` (each where installed; the head unit runs
+     `mksh`).
+   - `python3 tests/check_mod.py <mod folder>` (run on the assembled mod): only the allowed
+     `mod.json` keys and values (one app, its tile, the manual `save-usb` service, projection and
+     the four car events), and no stray files.
 3. **Head unit app**: aapt2 links the manifest and resources against the Android 4.1 jar; javac
    compiles `core/` and `hu/src` to Java 8 bytecode; d8 dexes for API 19; apksig signs v1 and
    verifies for API 19; the SDK's apksigner verifies again.
@@ -101,15 +112,19 @@ MSYS_NO_PATHCONV=1 docker run --rm \
 5. **Android Lint** on the phone app (`phone/src` and `core/src`). Any error or warning stops the
    build. Its NewApi check catches calls newer than minSdk 26, which the API 37 library no longer
    stops; `phone/lint.xml` lists the deliberate exceptions with their reasons.
-6. **Packages**, with fixed timestamps so the zips are reproducible.
+6. **HMG-API mod**: `mod.json`, the head unit APK and `bin/save-usb.sh` are put together, checked,
+   signed with `keys/hmgapi-author.key` (`META-HMGAPI/`) and the signature verified, then zipped
+   with fixed timestamps so the zips are reproducible.
 
 ### Outputs
 
 | File | What |
 | --- | --- |
-| `gen5w-bridge-poc-<v>.zip` | The NEMESIS package: `NEMESIS.data` and `app/BridgePOC.apk` |
-| `gen5w-bridge-poc-stick-<v>.zip` | A NEMESIS install stick: unzip onto the top level of a USB stick |
+| `gen5w-bridge-hmgapi-<v>.zip` | The HMG-API mod (for HMG-API 1.1.0 and later) |
+| `gen5w-bridge-hmgapi-stick-<v>.zip` | An HMG-API install stick: unzip onto the top level of a USB stick (`HMGAPI/updates/` and the README) |
 | `bridge-poc-phone-<v>.apk` | The phone app, to sideload |
+
+There is no NEMESIS package from 0.3.0 on ([ADR 0007](decisions/0007-hmgapi-mod-only.md)).
 
 The sha256 of each is printed at the end.
 
@@ -121,6 +136,9 @@ The PC mock server serves the same protocol over TCP:
 sh tools/mock-server/run.sh serve                       # 127.0.0.1:47123
 sh tools/mock-server/run.sh client 127.0.0.1 47123 50   # hello plus 50 pings
 ```
+
+`serve --close-after S` sends `bridge.closing` (reason `shutdown`) S seconds into each session and
+closes it a second later, as the head unit does before it shuts down.
 
 To try the phone app against it, bind the PC's LAN address
 (`serve --bind <PC address>`) and use the phone's "TCP test". The mock server has no

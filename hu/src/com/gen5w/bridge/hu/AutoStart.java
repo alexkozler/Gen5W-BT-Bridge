@@ -15,7 +15,8 @@ import android.content.pm.PackageManager;
  *
  * The receiver is disabled in the manifest and enabled only by the switch, so with the switch off
  * Android never starts the app for these broadcasts. ACL_CONNECTED and ACL_DISCONNECTED are
- * protected broadcasts: only the system can send them.
+ * protected broadcasts: only the system can send them. The switch also enables AndroidAutoEvents
+ * (HMG-API's Android Auto events: when to start listening).
  */
 public final class AutoStart extends BroadcastReceiver {
     @Override
@@ -35,10 +36,12 @@ public final class AutoStart extends BroadcastReceiver {
                 == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
     }
 
+    /** The switch: this receiver and AndroidAutoEvents (both disabled in the manifest) together. */
     static void setEnabled(Context c, boolean on) {
-        c.getPackageManager().setComponentEnabledSetting(component(c),
-                on ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
-                PackageManager.DONT_KILL_APP);
+        int state = on ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
+        PackageManager pm = c.getPackageManager();
+        pm.setComponentEnabledSetting(component(c), state, PackageManager.DONT_KILL_APP);
+        pm.setComponentEnabledSetting(new ComponentName(c, AndroidAutoEvents.class), state, PackageManager.DONT_KILL_APP);
     }
 
     private static ComponentName component(Context c) {

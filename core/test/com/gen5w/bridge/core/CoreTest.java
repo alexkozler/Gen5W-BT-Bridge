@@ -29,13 +29,14 @@ public final class CoreTest {
         String fixtures = args.length > 0 ? args[0] : "protocol/fixtures";
         json();
         frames();
-        fixtures(fixtures + "/echo-0.1.jsonl");
+        fixtures(fixtures + "/echo-0.2.jsonl");
         sessionBasics();
         concurrency();
         oversizeOverSession();
         rateLimit();
         badFramesHangUp();
         timeoutsAndClose();
+        closing();
         tcp();
         redact();
         pingStats();
@@ -446,6 +447,73 @@ public final class CoreTest {
                 "Android's end of stream read as the other side closing");
         eq("I/O error: IOException Broken pipe", StreamConnection.endReason(new IOException("Broken pipe")), "other I/O errors kept");
         eq("I/O error: SocketException", StreamConnection.endReason(new java.net.SocketException()), "I/O error without a message");
+    }
+
+    // ---------------------------------------------------------------- bridge.closing
+
+    static void closing() throws Exception {
+        // a client that hangs up when told: the server stops waiting at once and says why it ended
+        final ServerSession[] srv = new ServerSession[1];
+        Connection c = serve(fixtureHandler(), FAST, srv);
+        final Object[] note = new Object[3];
+        final ClientSession[] self = new ClientSession[1];
+        final String[] why = new String[1];
+        ClientSession s = new ClientSession(c, Protocol.MAX_FRAME_BYTES, new ClientSession.Listener() {
+            public void onNotification(String method, Map<String, Object> params) {
+                note[0] = method;
+                note[1] = Closing.describe(params);
+                note[2] = Long.valueOf(Closing.closeInMs(params));
+                if (Closing.METHOD.equals(method)) self[0].close();
+            }
+
+            public void onClosed(String w) {
+                why[0] = w;
+            }
+        });
+        self[0] = s;
+        s.start();
+        s.call("bridge.hello", Json.obj("protocol", Protocol.VERSION), 2000);
+        long t0 = System.nanoTime();
+        boolean hungUp = srv[0].closeGracefully(Closing.SHUTDOWN, 2000);
+        long ms = (System.nanoTime() - t0) / 1000000L;
+        check(hungUp, "closing: the client hung up when told");
+        check(ms < 1500, "closing: no wait past the hang-up (" + ms + " ms)");
+        eq(Closing.METHOD, note[0], "closing: notice method");
+        eq("the head unit is shutting down", note[1], "closing: reason in words");
+        eq(Long.valueOf(2000), note[2], "closing: closeInMs");
+        eq(StreamConnection.CLOSED_HERE + " (shutdown), after the other side hung up as asked", srv[0].endReason(),
+                "closing: server's end reason");
+        Thread.sleep(50);
+        eq(StreamConnection.CLOSED_HERE, why[0], "closing: the client closed it");
+
+        // a client that ignores the notice is closed when the time is up
+        final ServerSession[] srv2 = new ServerSession[1];
+        ClientSession s2 = client(serve(fixtureHandler(), FAST, srv2));
+        s2.call("bridge.hello", Json.obj("protocol", "0.1"), 2000);
+        t0 = System.nanoTime();
+        boolean hung2 = srv2[0].closeGracefully(Closing.PARKED, 200);
+        ms = (System.nanoTime() - t0) / 1000000L;
+        check(!hung2, "closing: a client that stays is closed anyway");
+        check(ms >= 190 && ms < 2000, "closing: after the time given (" + ms + " ms)");
+        check(srv2[0].awaitEnd(2000), "closing: the server session ended");
+        eq(StreamConnection.CLOSED_HERE + " (parked; the other side had not hung up in time)", srv2[0].endReason(),
+                "closing: end reason when the client stayed");
+        Thread.sleep(50);
+        check(s2.isClosed(), "closing: the staying client sees the end");
+        check(!srv2[0].closeGracefully(Closing.STOPPED, 100), "closing: nothing sent after the end");
+        check(!srv2[0].sendNotification("bridge.x", null), "closing: no notification after the end");
+
+        // what the phone shows
+        eq("the car is parked", Closing.describe(Json.obj("reason", Closing.PARKED)), "closing: parked in words");
+        eq("the bridge was stopped on the head unit", Closing.describe(Json.obj("reason", Closing.STOPPED)), "closing: stopped in words");
+        eq("the head unit is closing the link (fire_drill)", Closing.describe(Json.obj("reason", "fire_drill")), "closing: other reason");
+        eq("the head unit is closing the link (arff)", Closing.describe(Json.obj("reason", "Car Off!\n")), "closing: reason cleaned");
+        eq("the head unit is closing the link (no reason given)", Closing.describe(Json.obj("reason", "‮!!")), "closing: nothing left");
+        eq("the head unit is closing the link", Closing.describe(Json.obj("reason", Long.valueOf(3))), "closing: reason not a string");
+        eq("the head unit is closing the link", Closing.describe(null), "closing: no params");
+        eq(Long.valueOf(-1), Long.valueOf(Closing.closeInMs(Json.obj("closeInMs", Long.valueOf(-5)))), "closing: negative time");
+        eq(Long.valueOf(-1), Long.valueOf(Closing.closeInMs(Json.obj("closeInMs", "1000"))), "closing: time as a string");
+        eq(Long.valueOf(-1), Long.valueOf(Closing.closeInMs(Json.obj())), "closing: no time");
     }
 
     static void retry() {

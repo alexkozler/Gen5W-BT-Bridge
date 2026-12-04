@@ -78,6 +78,7 @@ java/lang/StringBuilder.append:(I)Ljava/lang/StringBuilder;
 java/lang/StringBuilder.append:(J)Ljava/lang/StringBuilder;
 java/lang/StringBuilder.append:(Ljava/lang/Object;)Ljava/lang/StringBuilder;
 java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+java/lang/StringBuilder.length:()I
 java/lang/StringBuilder.toString:()Ljava/lang/String;
 java/lang/System.arraycopy:(Ljava/lang/Object;ILjava/lang/Object;II)V
 java/lang/System.nanoTime:()J

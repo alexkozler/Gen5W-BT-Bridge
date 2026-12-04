@@ -61,6 +61,7 @@ final class BtProbe {
             b.append("exists ").append(f).append(": ").append(x.exists() ? (x.isDirectory() ? "yes (folder)" : "yes") : "no or not visible").append('\n');
         }
 
+        b.append("\n[HMG-API]\n").append(hmgapi());
         b.append("\n[Car services]\n").append(carServices());
 
         b.append("\n[Bluetooth adapter]\n");
@@ -116,6 +117,19 @@ final class BtProbe {
         String crypto = CryptoCheck.last;
         if (crypto.length() > 0) b.append('\n').append(crypto);
         return b.toString();
+    }
+
+    /**
+     * Whether HMG-API's daemon answers this app, and as which mod (hmgapid whoami): the app is
+     * installed as the mod gen5w-bridge, so HMG-API should know it. Blocks up to 10 s (the probe
+     * runs off the screen's thread).
+     */
+    static String hmgapi() {
+        Hmgapid.Result r = Hmgapid.call(Hmgapid.WHOAMI);
+        String t = r.text.trim();
+        if (t.length() > 200) t = t.substring(0, 200) + "...";
+        if (r.ok()) return "daemon: answers; this app is " + (t.length() == 0 ? "(no answer text)" : t) + "\n";
+        return "daemon: " + r + " (not installed as an enabled HMG-API mod, or HMG-API not running)\n";
     }
 
     /**

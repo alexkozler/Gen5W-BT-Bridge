@@ -12,8 +12,11 @@ package com.gen5w.bridge.core;
 public final class Protocol {
     private Protocol() {}
 
-    /** Protocol version (major.minor). A peer with another major version is refused in bridge.hello. */
-    public static final String VERSION = "0.1";
+    /**
+     * Protocol version (major.minor). A peer with another major version is refused in bridge.hello.
+     * 0.2 added the server's bridge.closing notice (Closing); a 0.1 client ignores it.
+     */
+    public static final String VERSION = "0.2";
 
     /**
      * The bridge's own RFCOMM service UUID, generated at random for this project on 2026-12-03.

@@ -15,13 +15,19 @@ import java.util.List;
 
 /**
  * Save to USB: the probe report (names hidden) and the log, to BRIDGE/<time>/ on the first USB
- * stick. First as the app itself; if Android does not let an app write to the stick, through
- * NEMESIS's root channel (cp only), as Shortcut Drawer does. Nothing else in the app uses root.
- * Call off the screen's thread.
+ * stick. Three ways, in order:
+ *   1. as the app itself (car run 1: Android did not allow it on this head unit);
+ *   2. through the mod's own root service save-usb (hmgapi/bin/save-usb.sh), started through
+ *      HMG-API's daemon: the app writes which stick and folder to cache/export.request, the
+ *      service copies cache/export/ there and writes cache/export.result;
+ *   3. through NEMESIS's root channel (cp only), if NEMESIS is installed: kept for car run 2 in
+ *      case 2 fails there, to be removed once 2 has worked on the car (ADR 0007).
+ * Nothing else in the app uses root. Call off the screen's thread.
  */
 final class UsbExport {
     private static final String NEMESIS = "/system/xbin/nemesis";
     private static final long ROOT_TIMEOUT_MS = 20000;
+    private static final long SERVICE_WAIT_MS = 20000;
 
     private UsbExport() {}
 
@@ -55,8 +61,15 @@ final class UsbExport {
                 return rel + " on " + stick;
             }
         }
-        // 2. through NEMESIS's root channel
-        if (!new File(NEMESIS).exists()) return "Not saved: Android did not let the app write to " + stick + " and NEMESIS is not installed";
+        // 2. through the mod's root service, started by HMG-API
+        String viaMod = throughMod(c, stick, rel);
+        if (viaMod == null) {
+            HLog.i("saved to USB through HMG-API (the mod's save-usb service): " + rel);
+            return rel + " on " + stick;
+        }
+        HLog.w("save to USB through HMG-API failed: " + viaMod);
+        // 3. through NEMESIS's root channel
+        if (!new File(NEMESIS).exists()) return "Not saved: " + viaMod;
         if (stick.indexOf('\'') >= 0) return "Not saved: unexpected stick path";
         String out = root("mkdir -p '" + to.getPath() + "' && cp " + staged.getPath() + "/* '" + to.getPath() + "/' && sync && echo saved");
         if (out != null && out.contains("saved")) {
@@ -65,6 +78,47 @@ final class UsbExport {
         }
         HLog.w("save to USB failed: " + out);
         return "Not saved: copying to " + stick + " failed";
+    }
+
+    /**
+     * Asks the mod's save-usb service (root, started through HMG-API's daemon) to copy cache/export/
+     * to stick/rel, and waits for its answer. null when saved, else why not. The service checks the
+     * request itself (a mounted USB stick, a BRIDGE/<time> folder) before it copies anything.
+     */
+    private static String throughMod(Context c, String stick, String rel) {
+        File cache = c.getCacheDir();
+        File request = new File(cache, "export.request");
+        File result = new File(cache, "export.result");
+        result.delete();
+        write(request, stick + "\n" + rel + "\n");
+        Hmgapid.Result r = Hmgapid.call(Hmgapid.SERVICE_START, Hmgapid.SAVE_USB_SERVICE);
+        if (!r.ok()) return "HMG-API did not start the mod's save-usb service (" + r + ")";
+        long end = android.os.SystemClock.elapsedRealtime() + SERVICE_WAIT_MS;
+        while (android.os.SystemClock.elapsedRealtime() < end) {
+            if (result.isFile()) {
+                String answer = readFirstLine(result);
+                result.delete();
+                request.delete();
+                if (answer != null && answer.startsWith("saved")) return null;
+                return "the save-usb service said: " + answer;
+            }
+            android.os.SystemClock.sleep(200);
+        }
+        request.delete();
+        return "no answer from the save-usb service in " + SERVICE_WAIT_MS / 1000 + " s (its log is in the HMG-API app)";
+    }
+
+    private static String readFirstLine(File f) {
+        BufferedReader r = null;
+        try {
+            r = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
+            String line = r.readLine();
+            return line == null ? "" : line.length() > 200 ? line.substring(0, 200) : line;
+        } catch (Throwable t) {
+            return "(unreadable: " + t.getClass().getSimpleName() + ")";
+        } finally {
+            close(r);
+        }
     }
 
     /** Mounted USB sticks from /proc/mounts, raw vold mounts first (as EQ Engine and the Drawer find them). */

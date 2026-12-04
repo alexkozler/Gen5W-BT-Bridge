@@ -1,6 +1,7 @@
 # ADR 0002: Phase 1 ships as an app-only NEMESIS package; Phase 3 packaging decided later
 
-Status: accepted for Phase 1 (2026-12-03).
+Status: replaced by [ADR 0007](0007-hmgapi-mod-only.md) (2026-12-04): from 0.3.0 the head unit app is
+an HMG-API mod only. Kept as the record of 0.1.0 and 0.2.0. Accepted for Phase 1 (2026-12-03).
 
 ## Context
 

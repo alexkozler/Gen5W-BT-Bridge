@@ -9,6 +9,7 @@ import android.os.HandlerThread;
 import android.os.SystemClock;
 
 import com.gen5w.bridge.core.ClientSession;
+import com.gen5w.bridge.core.Closing;
 import com.gen5w.bridge.core.Json;
 import com.gen5w.bridge.core.PingStats;
 import com.gen5w.bridge.core.Pinger;
@@ -243,17 +244,37 @@ final class Link {
     }
 
     private void start(StreamConnection c, final String what) throws IOException {
+        final ClientSession[] self = new ClientSession[1];
+        final String[] closedBy = new String[1];
         ClientSession s = new ClientSession(c, Protocol.MAX_FRAME_BYTES, new ClientSession.Listener() {
             public void onNotification(String method, Map<String, Object> params) {
+                if (Closing.METHOD.equals(method)) {
+                    // The head unit is about to end the session (car off, parked, or stopped there):
+                    // hang up now, as asked, and do not try again by ourselves.
+                    String text = Closing.describe(params);
+                    long in = Closing.closeInMs(params);
+                    PLog.i("the car closes the link: " + text + (in >= 0 ? " (in " + in + " ms)" : "") + "; hanging up");
+                    closedBy[0] = text;
+                    stopPing = true;
+                    cancelConnect = true;
+                    self[0].close();
+                    return;
+                }
                 PLog.i("notification " + method + " " + Json.write(params));
             }
 
             public void onClosed(String why) {
-                PLog.i("connection ended: " + why);
                 stopPing = true;
-                set("not connected", "ended: " + why);
+                if (closedBy[0] != null) {
+                    PLog.i("connection ended: the car closed it (" + closedBy[0] + ")");
+                    set("not connected", "the car closed the link: " + closedBy[0] + ". Connect again when the car is on.");
+                } else {
+                    PLog.i("connection ended: " + why);
+                    set("not connected", "ended: " + why);
+                }
             }
         });
+        self[0] = s;
         s.start();
         session = s;
         set("connected", what);

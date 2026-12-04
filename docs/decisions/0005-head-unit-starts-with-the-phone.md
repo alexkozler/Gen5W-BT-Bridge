@@ -1,6 +1,8 @@
 # ADR 0005: The head unit side starts and stops with the phone's Bluetooth connection
 
-Status: accepted for testing in 0.2.0 (2026-12-04), off unless switched on.
+Status: accepted for testing in 0.2.0 (2026-12-04), off unless switched on. Changed in 0.3.0
+([ADR 0007](0007-hmgapi-mod-only.md)): the wait ends when Android Auto is up, and the car's own
+events stop it (see "0.3.0" below).
 
 ## Context
 
@@ -33,15 +35,30 @@ Status: accepted for testing in 0.2.0 (2026-12-04), off unless switched on.
 - The manual buttons (Start listening, Stop, Connect to a phone) stay for testing. Stop, or turning
   the switch off, ends everything.
 
+## 0.3.0
+
+- **When to listen:** HMG-API's projection events. After the phone connects, the service listens
+  5 s after `aa_connected`, or 60 s after the phone connected if no such event comes (Android Auto
+  off, or no events on this car's unchecked hook map). The switch enables the `AndroidAutoEvents`
+  receiver together with `AutoStart`. `aa_disconnected` changes nothing: the bridge follows the
+  phone's Bluetooth, not Android Auto.
+- **When to stop:** HMG-API's car events. `shutdown`: tell the phone (`bridge.closing`) and stop
+  everything. `parked` (off, in P, the driver got out): tell the phone and stop listening, but keep
+  following the phone while its Bluetooth stays connected; `unparked` or `wake` then start the wait
+  again. Without the events, the phone's Bluetooth disconnecting still stops it, as in 0.2.0.
+- **Stop** on the screen tells the phone too (`stopped`).
+
 ## Consequences
 
-- `tests/check_hu_scope.sh` allows exactly two exported components (the test screen and `AutoStart`),
-  requires `AutoStart` to ship disabled, allows only the two ACL actions besides the screen's `MAIN`,
-  and still refuses `BOOT_COMPLETED`.
+- `tests/check_hu_scope.sh` allows the test screen, `AutoStart`, `AndroidAutoEvents` and `CarEvents`
+  as exported components, requires the first two receivers to ship disabled and `CarEvents` to need
+  `DEVICE_POWER`, allows only the two ACL actions, HMG-API's two event actions and the screen's
+  `MAIN`, and still refuses `BOOT_COMPLETED`.
 - The phone side does not reconnect by itself yet. That needs a foreground service of type
   `connectedDevice` and a way to notice the car connecting (Companion Device Manager or the same
   broadcasts), and is Phase 2 work after this is proven on the car.
 - Open: whether `ACL_CONNECTED` arrives on this head unit for the phone (run 2); how to pick the
   driver's phone when two are connected (the one running Android Auto is the natural answer, and the
-  phone side can tell that more easily than the head unit); whether listening 30 s after connect
-  disturbs wireless Android Auto's setup.
+  phone side can tell that more easily than the head unit); whether listening after Android Auto
+  is up (or after 60 s) disturbs wireless Android Auto's setup; whether the car events arrive while
+  the phone's Bluetooth is still up, so that the notice reaches it.

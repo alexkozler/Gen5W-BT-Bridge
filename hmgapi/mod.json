@@ -1,0 +1,27 @@
+{
+  "id": "gen5w-bridge",
+  "name": "Gen5W Bridge POC",
+  "version": "0.3.0",
+  "hmgapi": ">=1.1.0",
+  "authors": ["alexkozler"],
+  "description": "Test for a Bluetooth link to a phone app: answers ping over its own secure Bluetooth service, and tells the phone before the car turns off. Reads no car data, sends no commands.",
+  "repo": "https://github.com/alexkozler/Gen5W-BT-Bridge",
+  "apps": [
+    {"apk": "app/BridgePOC.apk", "package": "com.gen5w.bridge.hu"}
+  ],
+  "provides": {
+    "launcher": [
+      {"title": "Bridge POC", "package": "com.gen5w.bridge.hu", "class": ".BridgeActivity"}
+    ]
+  },
+  "services": [
+    {"name": "save-usb", "script": "bin/save-usb.sh", "user": "root", "start": "manual", "restart": false}
+  ],
+  "projection": {"events": true},
+  "car_events": {
+    "parked": {},
+    "unparked": {},
+    "shutdown": {},
+    "wake": {}
+  }
+}

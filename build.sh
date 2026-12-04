@@ -1,13 +1,16 @@
 #!/bin/sh
-# Builds the Phase 1 proof of concept:
-#   gen5w-bridge-poc-<v>.zip          the head unit app as a NEMESIS package (app only: no scripts, no service)
-#   gen5w-bridge-poc-stick-<v>.zip    a NEMESIS install stick with that package and the README
-#   bridge-poc-phone-<v>.apk          the phone test app (sideload; built against Android 17,
-#                                     targets Android 15, runs on 8+)
+# Builds the proof of concept:
+#   gen5w-bridge-hmgapi-<v>.zip        the head unit app as an HMG-API mod (HMG-API 1.1.0 and later;
+#                                      signed with the mod's author key; ADR 0007)
+#   gen5w-bridge-hmgapi-stick-<v>.zip  a stick for HMG-API (HMGAPI/updates/ with the mod, and the README)
+#   bridge-poc-phone-<v>.apk           the phone test app (sideload; built against Android 17,
+#                                      targets Android 15, runs on 8+)
+# There is no NEMESIS package any more (0.2.0 was the last).
 # Toolchain as in Shortcut Drawer and EQ Engine, no Gradle: javac (Java 8 bytecode), d8, aapt2,
 # Google's apksig. The head unit app is built against the Android 4.1 library and signed v1 (like
 # every app on the unit). The phone app is built against the Android SDK's API 37 platform and
-# signed v2 (Android 8+ needs no v1); the SDK's apksigner checks both apps again.
+# signed v2 (Android 8+ needs no v1); the SDK's apksigner checks both apps again. The mod is signed
+# with tools/modsign (Shortcut Drawer's), in the format HMG-API's installer reads.
 # Runs on Linux, WSL or Docker (Ubuntu 24.04, OpenJDK 21, zip; the SDK in the Docker volume
 # bridge-android-sdk, made by tools/android-sdk/install.sh):
 #   docker run --rm -v "<repo>:/src" -v "<Gen5W-Drawer>/devtools:/devtools:ro" -e BRG_TOOLS=/devtools \
@@ -35,18 +38,18 @@ for f in "$PHONE_JAR" "$APKSIGNER" "$LINT"; do
     [ -f "$f" ] || { echo "missing $f: the Android SDK (BRG_ANDROID_SDK=$SDK) needs command-line tools 24.0, platforms/android-37.0 and build-tools/37.0.0 (tools/android-sdk/install.sh, docs/build.md)"; exit 1; }
 done
 
-# One version for both apps, from the NEMESIS package; every other place must say the same.
-VER=$(sed -n 's/^package-version=//p' "$HERE/hu/pkg/NEMESIS.data")
-[ -n "$VER" ] || { echo "no package-version in hu/pkg/NEMESIS.data"; exit 1; }
+# One version for both apps, from the mod's mod.json; every other place must say the same.
+VER=$(sed -n 's/^  "version": "\([0-9][0-9.]*\)",$/\1/p' "$HERE/hmgapi/mod.json")
+[ -n "$VER" ] || { echo "no \"version\" in hmgapi/mod.json"; exit 1; }
 for chk in \
     "hu/src/com/gen5w/bridge/hu/Version.java:static final String NAME = \"$VER\";" \
     "hu/AndroidManifest.xml:android:versionName=\"$VER\"" \
-    "hu/stick/README-BRIDGE-POC.txt:Gen5W Bridge POC $VER" \
+    "hmgapi/README-BRIDGE-POC.txt:Gen5W Bridge POC $VER" \
     "phone/src/com/gen5w/bridge/phone/Version.java:static final String NAME = \"$VER\";" \
     "phone/AndroidManifest.xml:android:versionName=\"$VER\""; do
     f=${chk%%:*}
     want=${chk#*:}
-    grep -qF "$want" "$HERE/$f" || { echo "version mismatch: $f does not have '$want' (hu/pkg/NEMESIS.data says $VER)"; exit 1; }
+    grep -qF "$want" "$HERE/$f" || { echo "version mismatch: $f does not have '$want' (hmgapi/mod.json says $VER)"; exit 1; }
 done
 
 EPOCH=${SOURCE_DATE_EPOCH:-1577836800}
@@ -55,25 +58,34 @@ stamp() { find "$@" -exec touch -h -d "@$EPOCH" {} + ; }
 
 echo "== checks"
 sh "$HERE/tests/core.sh"
-python3 "$HERE/tests/check_nemesis_data.py" "$HERE/hu/pkg/NEMESIS.data"
 sh "$HERE/tests/check_hu_scope.sh"
+for s in dash bash mksh; do
+    if command -v $s >/dev/null; then $s -n "$HERE/hmgapi/bin/save-usb.sh"; else echo "($s not installed: save-usb.sh not parsed with it)"; fi
+done
 
 B=$HERE/build
 rm -rf "$B"
 mkdir -p "$B/tool"
 
-# The signing key (one for both test apps). Never committed; an update installs over the app only
-# with the same key. A missing key stops the build; BRG_NEW_KEY=1 makes one (first build only).
-javac --release 8 -Xlint:-options -cp "$APKSIG" -d "$B/tool" "$HERE/tools/apktool/ApkTool.java"
-if [ ! -f "$KEYS/bridge-poc.keystore" ]; then
+# The keys: the apps' signing key (one for both test apps; an update installs over an app only with
+# the same key) and the HMG-API author key (HMG-API updates a mod only when the same key signed it;
+# the mod's UUID comes from it). Neither is ever committed; both must be backed up. A missing key
+# stops the build; BRG_NEW_KEY=1 makes the missing one(s) (first build only).
+javac --release 8 -Xlint:-options -cp "$APKSIG" -d "$B/tool" "$HERE/tools/apktool/ApkTool.java" "$HERE/tools/modsign/ModSign.java"
+if [ ! -f "$KEYS/bridge-poc.keystore" ] || [ ! -f "$KEYS/hmgapi-author.key" ]; then
     if [ "${BRG_NEW_KEY:-}" != 1 ]; then
-        echo "keys/bridge-poc.keystore is missing. Restore it, or make a new one with BRG_NEW_KEY=1 (apps signed with the old key must then be uninstalled first)." >&2
+        echo "keys/bridge-poc.keystore or keys/hmgapi-author.key is missing. Restore it, or make a new one with BRG_NEW_KEY=1 (an app or mod signed with the old key must then be removed first)." >&2
         exit 1
     fi
     mkdir -p "$KEYS"
+fi
+if [ ! -f "$KEYS/bridge-poc.keystore" ]; then
     keytool -genkeypair -keystore "$KEYS/bridge-poc.keystore" -storetype JKS -alias bridge -keyalg RSA -keysize 2048 \
         -validity 10000 -storepass bridgepoc -keypass bridgepoc -dname 'CN=Gen5W Bridge POC,O=Gen5W Bridge,C=US' 2>/dev/null
     echo "made keys/bridge-poc.keystore: back it up"
+fi
+if [ ! -f "$KEYS/hmgapi-author.key" ]; then
+    java -cp "$B/tool" ModSign keygen "$KEYS/hmgapi-author.key"
 fi
 
 # app <name> <dir> <android library jar> <minSdk> <targetSdk> <out.apk> [v2]
@@ -110,30 +122,36 @@ echo "== phone app: Android Lint"
 "$LINT" --sdk-home "$SDK" --config "$HERE/phone/lint.xml" --sources "$HERE/phone/src" --sources "$HERE/core/src" \
     --classpath "$B/phone/classes" -Werror --exitcode --quiet --text stdout "$HERE/phone"
 
-rm -f "$HERE"/gen5w-bridge-poc-*.zip "$HERE"/bridge-poc-phone-*.apk
+rm -f "$HERE"/gen5w-bridge-poc-*.zip "$HERE"/gen5w-bridge-hmgapi-*.zip "$HERE"/bridge-poc-phone-*.apk
 
-echo "== NEMESIS package"
-P=$B/nemesis
-mkdir -p "$P/app"
-cp "$HERE/hu/pkg/NEMESIS.data" "$P/"
-cp "$B/BridgePOC.apk" "$P/app/"
-find "$P" -type d -exec chmod 755 {} +
-find "$P" -type f -exec chmod 644 {} +
-stamp "$P"
-(cd "$P" && printf 'NEMESIS.data\napp/BridgePOC.apk\n' | zip -q -X -D -@ "$HERE/gen5w-bridge-poc-$VER.zip")
-S=$B/stick
-mkdir -p "$S/packages"
-cp "$HERE/gen5w-bridge-poc-$VER.zip" "$S/packages/gen5w-bridge-poc.zip"
-printf '[nemesis]\nversion=1.0\ntype=install\npath=packages/gen5w-bridge-poc.zip\n' > "$S/NEMESIS.data"
-cp "$HERE/hu/stick/README-BRIDGE-POC.txt" "$S/"
-chmod 644 "$S/NEMESIS.data" "$S/README-BRIDGE-POC.txt" "$S/packages/gen5w-bridge-poc.zip"
-stamp "$S"
-(cd "$S" && printf 'NEMESIS.data\nREADME-BRIDGE-POC.txt\npackages/gen5w-bridge-poc.zip\n' | zip -q -X -D -@ "$HERE/gen5w-bridge-poc-stick-$VER.zip")
+echo "== HMG-API mod"
+M=$B/hmgapi/gen5w-bridge
+mkdir -p "$M/app" "$M/bin"
+cp "$HERE/hmgapi/mod.json" "$M/"
+cp "$B/BridgePOC.apk" "$M/app/"
+cp "$HERE/hmgapi/bin/save-usb.sh" "$M/bin/"
+python3 "$HERE/tests/check_mod.py" "$M"
+find "$M" -type d -exec chmod 755 {} +
+find "$M" -type f -exec chmod 644 {} +
+chmod 755 "$M/bin/"*
+stamp "$M"
+java -cp "$B/tool" ModSign sign "$M" "$KEYS/hmgapi-author.key"
+java -cp "$B/tool" ModSign verify "$M"
+stamp "$M"
+# files at the zip's root, no top folder (HMG-API's mkmodpkg.sh does the same)
+(cd "$M" && find . -type f | sed 's#^\./##' | sort | zip -q -X -D -@ "$HERE/gen5w-bridge-hmgapi-$VER.zip")
+H=$B/hmgapi-stick
+mkdir -p "$H/HMGAPI/updates"
+cp "$HERE/gen5w-bridge-hmgapi-$VER.zip" "$H/HMGAPI/updates/gen5w-bridge-$VER.zip"
+cp "$HERE/hmgapi/README-BRIDGE-POC.txt" "$H/"
+chmod 644 "$H/README-BRIDGE-POC.txt" "$H/HMGAPI/updates/"*
+stamp "$H"
+(cd "$H" && printf 'HMGAPI/updates/gen5w-bridge-%s.zip\nREADME-BRIDGE-POC.txt\n' "$VER" | zip -q -X -D -@ "$HERE/gen5w-bridge-hmgapi-stick-$VER.zip")
 
 cp "$B/phone.apk" "$HERE/bridge-poc-phone-$VER.apk"
 
 echo "== built"
-for z in "$HERE"/gen5w-bridge-poc-*"$VER".zip "$HERE/bridge-poc-phone-$VER.apk"; do
+for z in "$HERE"/gen5w-bridge-hmgapi-*"$VER".zip "$HERE/bridge-poc-phone-$VER.apk"; do
     set -- $(sha256sum "$z")
     echo "  ${z##*/}  $1"
 done
