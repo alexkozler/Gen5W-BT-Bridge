@@ -30,9 +30,15 @@ import java.util.Set;
  * All Bluetooth and file work runs off the screen's thread.
  *
  * A research tool only: the bridge itself runs in BridgeService and must work with this screen
- * closed (the goal is a head unit side with no screen at all). It logs when it is shown and closed,
- * and the process's priority 5 and 30 s after it closed (0.4.1: car run 2 found the process ended
- * within seconds of the screen closing).
+ * closed (the goal is a head unit side with no screen at all). It logs when it is shown and hidden,
+ * and the process's priority 5 and 30 s after it went away.
+ *
+ * Close screen and Back move the screen behind (moveTaskToBack) and never finish it (0.4.2): car
+ * run 2 found that finishing an activity on Gen5W crashes this app. The head unit's activity
+ * manager tells its car auto-controller about the next screen without clearing the caller's
+ * identity, and that asks for the task list, which needs GET_TASKS (am_crash "Permission Denial:
+ * getTasks()"); 0.4.0's "killed when the screen closed" was that crash. Moving the task back clears
+ * the identity first. Asking for GET_TASKS would be a scope change (tests/check_hu_scope.sh).
  */
 public final class BridgeActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -40,7 +46,7 @@ public final class BridgeActivity extends Activity {
     private Button autoButton;
     private volatile String probe = "(probing...)";
     private boolean shown;
-    /** The screen's look for a phone connected already: once per process (it was ended and started again). */
+    /** The screen tells the policy it opened once per process (it may have been ended and started again). */
     private static boolean looked;
 
     private final Runnable tick = new Runnable() {
@@ -103,7 +109,8 @@ public final class BridgeActivity extends Activity {
         });
         button(buttons, "Close screen", new View.OnClickListener() {
             public void onClick(View v) {
-                finish(); // the service (if started) goes on
+                HLog.i("screen: close");
+                hide();
             }
         });
 
@@ -116,10 +123,10 @@ public final class BridgeActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
         setContentView(root);
         refreshProbe();
-        if (!looked && AutoStart.enabled(this) && Status.autoPhone == null) {
+        if (!looked && AutoStart.enabled(this)) {
             // e.g. the process was ended and this screen started it again: no phone followed any more
             looked = true;
-            BridgeService.look(this, "the screen was opened", false);
+            BridgeService.send(this, BridgeService.SCREEN_OPENED, null);
         }
     }
 
@@ -131,10 +138,21 @@ public final class BridgeActivity extends Activity {
 
     @Override
     protected void onStop() {
-        String what = isFinishing() ? "screen closed" : "screen hidden (another screen in front)";
-        HLog.i(what + "; foreground service " + (Status.foreground ? "yes" : "no"));
-        ProcessInfo.logLater(what);
+        String what = isFinishing() ? "screen finished" : "screen hidden";
+        HLog.i(what + "; foreground service " + (Status.foreground ? "yes" : "no") + "; " + ProcessInfo.android(this));
+        ProcessInfo.logLater(getApplicationContext(), what);
         super.onStop();
+    }
+
+    @Override
+    public void onBackPressed() {
+        HLog.i("screen: back");
+        hide(); // not finish(): see the class comment
+    }
+
+    /** Puts the screen behind; the bridge goes on in its service. Never finish() on Gen5W (GET_TASKS crash). */
+    private void hide() {
+        if (!moveTaskToBack(true)) HLog.w("screen: could not move it behind");
     }
 
     @Override
@@ -233,12 +251,8 @@ public final class BridgeActivity extends Activity {
         boolean on = !AutoStart.enabled(this);
         AutoStart.setEnabled(this, on);
         HLog.i("screen: automatic start " + (on ? "on" : "off"));
-        if (on) {
-            Toast.makeText(this, "On: a paired phone connected now is followed if the head unit can tell (see AUTO)", Toast.LENGTH_LONG).show();
-            BridgeService.look(this, "automatic start switched on", true);
-        } else {
-            BridgeService.send(this, BridgeService.STOP, null);
-        }
+        if (on) Toast.makeText(this, "On: a paired phone connected now is followed if the head unit can tell (see AUTO)", Toast.LENGTH_LONG).show();
+        BridgeService.sendSwitch(this, on);
         autoButton.setText(autoLabel());
     }
 

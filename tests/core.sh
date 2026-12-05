@@ -12,6 +12,8 @@ trap 'rm -rf "$OUT"' EXIT
 javac --release 8 -encoding UTF-8 -Xlint:-options -d "$OUT/test" \
     $(find "$ROOT/core/src" "$ROOT/core/test" -name '*.java' | sort)
 java -cp "$OUT/test" com.gen5w.bridge.core.CoreTest "$ROOT/protocol/fixtures"
+# The reconnect policies of both apps in simulated car scenarios, each with 20 random seeds.
+java -cp "$OUT/test" com.gen5w.bridge.core.ReconnectSim 20
 
 # The java.* classes, methods and fields the core's compiled code refers to. Android's java.*
 # library is not Java SE's: each line must exist on Android 4.4 (API 19), the head unit's.

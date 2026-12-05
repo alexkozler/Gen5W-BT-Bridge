@@ -28,13 +28,14 @@ final class RfcommServer {
     private static final int MAX_REGISTER_FAILURES = 3;
 
     private Thread thread;
+    private boolean looping; // guarded by this: a loop runs, until its thread's last locked step
     private volatile boolean stopping;
     private boolean restart; // guarded by this: start() came while the last loop was stopping
     private volatile BluetoothServerSocket listener;
     private volatile BluetoothSocket socket;
 
     synchronized boolean running() {
-        return thread != null && thread.isAlive();
+        return looping;
     }
 
     synchronized void start() {
@@ -47,14 +48,19 @@ final class RfcommServer {
 
     private void begin() { // caller holds this
         stopping = false;
+        looping = true;
         thread = new Thread("bridge-rfcomm-server") {
             public void run() {
-                loop();
-                synchronized (RfcommServer.this) {
-                    if (restart) {
-                        restart = false;
-                        HLog.i("server: starting again");
-                        begin();
+                try {
+                    loop();
+                } finally {
+                    synchronized (RfcommServer.this) {
+                        looping = false; // with restart, under the same lock: no start() is lost
+                        if (restart) {
+                            restart = false;
+                            HLog.i("server: starting again");
+                            begin();
+                        }
                     }
                 }
             }
@@ -94,8 +100,9 @@ final class RfcommServer {
                 }
                 Status.server = "registering";
                 long t0 = SystemClock.elapsedRealtime();
+                BluetoothServerSocket l;
                 try {
-                    listener = a.listenUsingRfcommWithServiceRecord(Protocol.SERVICE_NAME, uuid);
+                    l = a.listenUsingRfcommWithServiceRecord(Protocol.SERVICE_NAME, uuid);
                 } catch (Throwable t) {
                     // IOException from the stack, or a SecurityException/RuntimeException from the OEM framework
                     failures++;
@@ -108,6 +115,10 @@ final class RfcommServer {
                     }
                     sleep(5000);
                     continue;
+                }
+                synchronized (this) {
+                    listener = l;
+                    if (stopping) break; // stop() came while registering: it had nothing to close
                 }
                 failures = 0;
                 Status.registrations++;
@@ -128,7 +139,7 @@ final class RfcommServer {
                 // one phone at a time: drop the record while this one is served
                 StreamConnection.quietClose(listener);
                 listener = null;
-                String expected = Status.autoPhone;
+                String expected = Auto.acceptOnly();
                 String from = s.getRemoteDevice() == null ? null : s.getRemoteDevice().getAddress();
                 if (expected != null && (from == null || !expected.equalsIgnoreCase(from))) {
                     // automatic start serves the connected phone only, not another paired phone nearby
@@ -137,7 +148,13 @@ final class RfcommServer {
                     StreamConnection.quietClose(s);
                     continue;
                 }
-                socket = s;
+                synchronized (this) {
+                    if (stopping) { // stop() came as it connected: it had no socket to close
+                        StreamConnection.quietClose(s);
+                        break;
+                    }
+                    socket = s;
+                }
                 Status.server = "connected";
                 Status.serverDetail = "a phone is connected; the record is registered again when it leaves";
                 Sessions.serve(s, "phone connected in");

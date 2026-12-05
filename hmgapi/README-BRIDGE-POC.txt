@@ -1,4 +1,4 @@
-Gen5W Bridge POC 0.4.1 (HMG-API mod "gen5w-bridge") - a test, not a feature
+Gen5W Bridge POC 0.4.2 (HMG-API mod "gen5w-bridge") - a test, not a feature
 ==========================================================================
 
 What it is
@@ -8,17 +8,20 @@ it while Android Auto keeps working.
 
 It reads no car data and sends no commands. It opens no network port.
 It does not start by itself unless you switch on "Automatic start":
-then, when a paired phone's Bluetooth connects to the car, it waits for
-Android Auto to come up (60 s at most), listens for that phone only, and
-stops when the phone disconnects. With it off, nothing runs until you
-press "Start listening" (HMG-API's car on/off events only wake the app
-for a moment to note them in its log). It never turns Bluetooth on or
-off, scans, pairs, or changes Bluetooth settings.
+then, when a paired phone's Bluetooth connects to the car, it listens
+for that phone only, at once; the phone app calls it. If the phone has
+not called, the head unit calls the phone itself once Android Auto is up
+(or after a minute), 3 tries at most. It stops when the phone
+disconnects. Switched on while a phone is connected already, it asks the
+car's own hands-free unit which phone that is (read only). With it off,
+nothing runs until you press "Start listening" (HMG-API's car on/off
+events only wake the app for a moment to note them in its log). It never
+turns Bluetooth on or off, scans, pairs, or changes Bluetooth settings.
 Before the head unit shuts down, and when the car is parked (off, in P,
-driver out), it tells the connected phone it is closing and stops. When
-the car is back (unparked, woken, Android Auto up) it calls that phone
-back, 3 tries at most; never a phone that disconnected itself, until it
-connects again.
+driver out), it tells the connected phone it is closing and stops; until
+the car is back nothing starts again. When the car is back (unparked,
+woken, Android Auto up) it calls that phone back, 3 tries at most; never
+a phone whose owner pressed Disconnect, until it connects again.
 Do everything parked.
 
 Coming from 0.2.0 (the NEMESIS package)
@@ -47,9 +50,12 @@ The test screen
 - Start after Stop also calls the phone back.
 - Right: SERVER / SESSION / AUTO / REVERSE / CALLBACK / PROCESS status,
   the probe (what Android and HMG-API report; read only) and the log.
-- Close screen leaves a started listener running; Stop ends it. While it
-  runs, the app keeps a notification ("Bluetooth link for the phone
-  app"), so that Android does not end it with the screen closed.
+- Close screen (and Back) puts the screen behind; a started listener
+  goes on, and Stop ends it. While anything runs, the app keeps a
+  notification ("Bluetooth link for the phone app"), so that Android does
+  not end it with the screen closed. (0.4.0 and 0.4.1 crashed when their
+  screen was closed: this head unit does not let an app close its own
+  screen the usual way.)
 - Restart the head unit once after installing the mod, even if HMG-API
   does not ask: Android Auto's events may only arrive after a restart.
 
@@ -61,11 +67,13 @@ devices. Keep the phone app in front with the screen on during a test:
 this test app does not run in the background. When the car closes the
 link, the phone says why ("the car is parked", "the head unit is shutting
 down"). With "Stay connected" on, the phone reconnects by itself while the
-app is in front: it waits for the car to call back, calls again for a
-minute after the link drops, and stops when the car's Bluetooth goes. With
-it off, it does not try again by itself.
+app is in front: it calls the car when the car's Bluetooth connects or
+the phone's own Bluetooth comes back on, waits for the car to call back
+after the car's goodbye, calls again for a minute after the link drops,
+and stops when the car's Bluetooth goes. With it off, it does not try
+again by itself.
 
-The tests are in docs/test-plan.md in the source ("Run 2").
+The tests are in docs/test-plan.md in the source ("Run 3").
 
 Save to USB
 Writes BRIDGE/<time>/ to the stick: report.txt (status and probe; device

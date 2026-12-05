@@ -95,7 +95,7 @@ final class BtProbe {
                                 .append(", type ").append(type(d))
                                 .append(", class ").append(major(d.getBluetoothClass()))
                                 .append(", bond ").append(bond(d.getBondState()))
-                                .append(", link ").append(link(BridgeService.linkUp(d))).append('\n');
+                                .append(", link ").append(link(PhoneLookup.linkUp(d))).append('\n');
                         ParcelUuid[] uu = d.getUuids();
                         if (uu == null) {
                             b.append("   services (cached): none known\n");
@@ -117,6 +117,7 @@ final class BtProbe {
                 b.append("failed: ").append(e).append('\n');
             }
         }
+        b.append("\n[Phone connected to the car]\n").append(PhoneLookup.describe(c)).append('\n');
         String crypto = CryptoCheck.last;
         if (crypto.length() > 0) b.append('\n').append(crypto);
         return b.toString();

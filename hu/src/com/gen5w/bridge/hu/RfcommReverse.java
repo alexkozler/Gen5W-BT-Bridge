@@ -25,12 +25,13 @@ final class RfcommReverse {
     private static final int TRIES = 3;
     private final Random random = new Random();
     private Thread thread;
+    private boolean connecting; // guarded by this: a run goes on, until its thread's last locked step
     private volatile BluetoothSocket socket;
     private volatile boolean stopping;
     private String again; // guarded by this: start() came while the last run was stopping
 
     synchronized boolean running() {
-        return thread != null && thread.isAlive();
+        return connecting;
     }
 
     synchronized void start(final String address) {
@@ -48,13 +49,18 @@ final class RfcommReverse {
 
     private void begin(final String address) { // caller holds this
         stopping = false;
+        connecting = true;
         thread = new Thread("bridge-rfcomm-reverse") {
             public void run() {
-                connect(address);
-                synchronized (RfcommReverse.this) {
-                    String a = again;
-                    again = null;
-                    if (a != null) begin(a);
+                try {
+                    connect(address);
+                } finally {
+                    synchronized (RfcommReverse.this) {
+                        connecting = false; // with again, under the same lock: no start() is lost
+                        String a = again;
+                        again = null;
+                        if (a != null) begin(a);
+                    }
                 }
             }
         };
@@ -101,7 +107,16 @@ final class RfcommReverse {
             long t0 = SystemClock.elapsedRealtime();
             try {
                 s = d.createRfcommSocketToServiceRecord(UUID.fromString(Protocol.SERVICE_UUID));
-                socket = s;
+                synchronized (this) {
+                    if (stopping) { // stop() came before there was a socket to close
+                        StreamConnection.quietClose(s);
+                        Status.reverse = "idle";
+                        Status.reverseDetail = "";
+                        HLog.i("reverse: stopped before connecting");
+                        return;
+                    }
+                    socket = s;
+                }
                 s.connect();
                 HLog.i("reverse: connected to " + who + " in " + (SystemClock.elapsedRealtime() - t0) + " ms");
                 break;

@@ -56,7 +56,8 @@ From HMG-API's documents and source at `ea8a1232` (main, 2026-12-04; release 1.1
     process;
   - Android Auto's connect events: automatic start listens once Android Auto is up (then 5 s), or
     60 s after the phone connected if no event comes, instead of a fixed 30 s
-    ([ADR 0005](0005-head-unit-starts-with-the-phone.md));
+    ([ADR 0005](0005-head-unit-starts-with-the-phone.md)); from 0.4.2 it listens at once and uses
+    them to time its backup call to the phone;
   - the car events: before the head unit shuts down and when the car is parked, the head unit tells
     the phone (`bridge.closing`, [protocol.md](../protocol.md)) and stops; `unparked` and `wake`
     resume automatic start while the same phone is still connected.
@@ -68,6 +69,12 @@ From HMG-API's documents and source at `ea8a1232` (main, 2026-12-04; release 1.1
   through HMG-API's patch engine. The bridge's own code never writes to `/system`, never remounts,
   never uses NEMESIS's LivePatch, and never flashes anything (MICOM, bootloader, modem). Each
   change of this kind is a scope decision for the owner, recorded in `tests/check_mod.py`.
+- **The car's own libraries:** read only, and only where the owner decided. From 0.4.2: Broadcom's
+  hands-free profile (`com.broadcom.bt`, `BluetoothHfDevice`: `getProxy`, `getConnectedDevices`,
+  `closeProxy`), to learn which phone is connected, because Android on this head unit cannot say
+  (owner's decision, 2026-12-04; [ADR 0005](0005-head-unit-starts-with-the-phone.md)). Nothing else
+  from Broadcom or the car's other libraries; `tests/check_hu_scope.sh` keeps it to one file and
+  those calls. HMG-API has no reading for this.
 - **Our own `hmgapid` client** (`hu/.../Hmgapid.java`), written from the documented wire format,
   instead of bundling `hmgapi-client.jar` (AGPL-3.0). 0.3.0 uses it for `whoami` (the probe report)
   and `service-start save-usb` only; `tests/check_hu_scope.sh` keeps it to those.

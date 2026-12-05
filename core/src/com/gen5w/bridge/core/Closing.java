@@ -26,6 +26,12 @@ public final class Closing {
     public static final String STOPPED = "stopped";
     /** A person disconnected on the phone. No call back: the head unit waits for the phone. */
     public static final String USER = "user";
+    /**
+     * The phone app closed (0.4.2). No call back: it connects again itself when it is opened. Unlike
+     * user, the head unit may still call it back when the car is back (a few tries), since the app may
+     * have been opened again while the head unit could not answer.
+     */
+    public static final String CLOSED = "closed";
 
     /** How long the sender waits for the other side to hang up after the notice. */
     public static final long GRACE_MS = 1000;
@@ -46,6 +52,7 @@ public final class Closing {
         if (PARKED.equals(r)) return "the car is parked";
         if (STOPPED.equals(r)) return "the bridge was stopped on the head unit";
         if (USER.equals(r)) return "disconnected on the phone";
+        if (CLOSED.equals(r)) return "the phone app closed";
         if (!(r instanceof String)) return "the other side is closing the link";
         String w = word((String) r);
         return "the other side is closing the link (" + (w.length() == 0 ? "no reason given" : w) + ")";

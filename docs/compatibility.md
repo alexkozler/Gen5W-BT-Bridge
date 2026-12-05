@@ -52,7 +52,7 @@ Copy into the test log ([test-plan.md](test-plan.md)); keep the log private.
 | Phone Android version and security patch | Android 17 (API 37); patch not recorded |
 | Android Auto app version | Not recorded |
 | Wireless Android Auto enabled on the car (yes/no) | Yes (owner reports wireless Android Auto used) |
-| Bridge POC versions (head unit / phone) | 0.1.0 / 0.1.0 (run 1); 0.4.0 / 0.4.0 (run 2, first part) |
+| Bridge POC versions (head unit / phone) | 0.1.0 / 0.1.0 (run 1); 0.4.0 / 0.4.0 (run 2, first part); 0.4.1 / 0.4.0 (run 2, second part) |
 
 Fill the blanks at the next run.
 
@@ -87,7 +87,20 @@ mod. Logs private.
 | Phone connects in, head unit connects out, `bridge.hello` (260 to 400 ms), pings | Works; no failed ping in any session that stayed up. A first connect try sometimes fails and the second works, as in run 1; the retries cover it |
 | The phone's Disconnect (`bridge.closing` `user`) | Works: the head unit hangs up, notes "said goodbye: not called back", and lifts that when the phone connects again by itself |
 | Heartbeat | Declared and announced (`idle cut 45 s`); no silent drop happened to test it |
-| The head unit app with its screen closed | **FAIL (0.4.0):** the process was ended within seconds, three times, with no stop in its log: sessions dropped and connects found nothing listening. Fixed in 0.4.1 by a foreground service, to be checked |
+| The head unit app with its screen closed | **FAIL (0.4.0):** the process was ended within seconds, three times, with no stop in its log: sessions dropped and connects found nothing listening. 0.4.1 added a foreground service; the second part found the real cause (below) |
 | Two drops with the head unit app still running | Both sides saw the other hang up, no goodbye. Cause not known; 0.4.1 logs the Bluetooth link so the next one can be told apart |
 | Automatic start | The phone's `ACL_CONNECTED` arrived and was followed. Switched on while the phone was already connected, it waited for a new connection (0.4.1 looks for a phone connected already). No `aa_connected` arrived, so it would have listened only after the 60 s fallback; the last save came before that |
 | Stay connected, call back, car events | NOT TESTED yet |
+
+Run 2, second part, 2026-12-04, head unit 0.4.1 (restarted once after the install) and phone 0.4.0
+(which differs from 0.4.1 only in its version). Logs private.
+
+| What | Result |
+| --- | --- |
+| The head unit app with its screen closed | **FAIL, explained:** not Android ending the process but a crash in the app. On this head unit, closing an activity (`finish()`) makes the activity manager tell its car auto-controller about the next screen without clearing the caller's identity; that asks for the task list and needs `GET_TASKS`, which the app does not hold (`am_crash` "Permission Denial: getTasks()"). 0.4.2 puts the screen behind instead (`moveTaskToBack`, which clears the identity) |
+| The foreground service | Started with its notification while the bridge ran; the process was still at `oom_adj` 7 ("previous") behind Android Auto, not explained yet (open question 25) |
+| Android Auto's events (HMG-API) | `aa_connected` arrived after the restart, as did `ACL_CONNECTED` for the phone |
+| Which phone is connected (`BluetoothDevice.isConnected()`) | Not on this head unit (the hidden method is missing), so Automatic start switched on mid-drive could not follow the phone. The car has Broadcom's `com.broadcom.bt` library with a hands-free profile that can say; 0.4.2 reads it (the owner's decision) |
+| Automatic start | Waited the full 60 s more than once: Android Auto's state was forgotten whenever the phone's Bluetooth dropped, though wireless Android Auto stayed up. 0.4.2 keeps it, and listens at once |
+| The phone's ACL broadcasts | **Never arrived** on the phone (Android 17, receiver registered as not exported): Stay connected never learned that the car's Bluetooth was back |
+| The owner's drop test: the phone's Bluetooth off, Android Auto turns it back on | **FAIL:** the phone app never reconnected. A redial with the phone's Bluetooth off ended without a word, and nothing started it again when Bluetooth came back. 0.4.2 watches the phone's own Bluetooth and the car's hands-free and audio profiles |

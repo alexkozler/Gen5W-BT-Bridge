@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 
 import com.gen5w.bridge.core.Closing;
+import com.gen5w.bridge.core.HeadUnitPolicy;
 
 /**
  * HMG-API's car events (mod.json "car_events", HMG-API 1.1): an ordered broadcast
@@ -19,12 +20,14 @@ import com.gen5w.bridge.core.Closing;
  *                   Bluetooth stays connected, in case this is a QuickBoot suspend
  *   parked          the car is off, in P, and the driver got out: tell the phone, stop listening;
  *                   with automatic start on, keep following the phone so that unparked can resume,
- *                   and tell the phone the head unit will call it back
+ *                   and tell the phone the head unit will call it back. Until the car is back
+ *                   nothing starts, even when the phone's Bluetooth connects again meanwhile
  *   unparked, wake  the car is on again, or the head unit woke from a QuickBoot suspend: with
- *                   automatic start on and a phone still followed, listen and call the phone back
- *                   once Android Auto is up (at once if it never went down)
+ *                   automatic start on, listen and call the phone back (soon if Android Auto is up,
+ *                   else once it is), or look for a phone connected already if none is followed
  *
- * Nothing runs: nothing to do (the event is only logged).
+ * The decisions are the policy's (Auto, core HeadUnitPolicy). Nothing runs and automatic start
+ * off: nothing to do (the event is only logged).
  */
 public final class CarEvents extends BroadcastReceiver {
     static final String ACTION = "hmgapi.intent.action.CAR_EVENT";
@@ -41,26 +44,26 @@ public final class CarEvents extends BroadcastReceiver {
         String event = intent == null ? null : intent.getStringExtra(EXTRA_EVENT);
         if (event == null) return;
         boolean active = BridgeService.active();
-        boolean back = UNPARKED.equals(event) || WAKE.equals(event);
-        if (!active && back && AutoStart.enabled(app)) {
-            // nothing followed, e.g. this process was ended while parked: the phone may be connected already
-            HLog.i("car event: " + event + " (nothing running; automatic start on: looking for a phone connected already)");
-            BridgeService.look(app, "the car is on again (" + event + ")", false);
-            return;
-        }
-        HLog.i("car event: " + event + (active ? "" : " (nothing running: nothing to do)"));
-        if (!active) return;
+        boolean auto = AutoStart.enabled(app);
+        HLog.i("car event: " + event + (active ? "" : auto ? " (nothing running)" : " (nothing running, automatic start off: nothing to do)"));
+        if (!active && !auto) return;
         if (SHUTDOWN.equals(event) || PARKED.equals(event)) {
             final boolean shutdown = SHUTDOWN.equals(event);
+            final String action = shutdown ? BridgeService.CAR_SHUTDOWN : BridgeService.CAR_PARKED;
+            if (Status.current == null) {
+                BridgeService.send(app, action, null); // nobody to tell: the policy pauses
+                return;
+            }
+            final HeadUnitPolicy p = Auto.init(app);
             final PendingResult done = goAsync();
             new Thread("bridge-car-event") {
                 public void run() {
                     try {
-                        // the notice first, while the link is still up; then the service stops
+                        // the notice first, while the link is still up; then the policy pauses.
                         // parked: the head unit calls back on unparked/wake, which needs automatic start
-                        boolean callBack = !shutdown && Status.autoPhone != null && AutoStart.enabled(app);
+                        boolean callBack = !shutdown && p.willCallBack();
                         Sessions.goodbye(shutdown ? Closing.SHUTDOWN : Closing.PARKED, callBack);
-                        BridgeService.send(app, shutdown ? BridgeService.CAR_SHUTDOWN : BridgeService.CAR_PARKED, null);
+                        BridgeService.send(app, action, null);
                     } finally {
                         done.finish();
                     }

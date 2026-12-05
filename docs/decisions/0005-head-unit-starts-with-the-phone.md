@@ -5,7 +5,9 @@ Status: accepted for testing in 0.2.0 (2026-12-04), off unless switched on. Chan
 events stop it (see "0.3.0" below). Changed in 0.4.0 ([ADR 0008](0008-reconnect-policy.md)): the head
 unit also calls the phone when it starts listening, and `shutdown` pauses like `parked`. Changed in
 0.4.1: the service runs in the foreground (with a notification) while it does anything, and follows
-a phone that is connected already (see "0.4.1" below).
+a phone that is connected already (see "0.4.1" below). Changed in 0.4.2: it listens as soon as the
+phone connects and calls it only as a backup, keeps Android Auto's state across a Bluetooth drop,
+asks the car's hands-free unit which phone is connected, and never finishes its screen (see "0.4.2").
 
 ## Context
 
@@ -99,12 +101,63 @@ to live on its own.
   screen no look happens until Start, the switch, or a phone's Bluetooth connecting again. The
   screen looks once per process; switching Automatic start off forgets whether Android Auto is up.
 
+## 0.4.2
+
+Car run 2 with 0.4.1 (2026-12-04, head unit restarted after the install): `aa_connected` and
+`ACL_CONNECTED` did arrive. What looked like Android ending the process when the screen closed was
+a crash in the app: on this head unit, finishing an activity makes the activity manager tell its
+car auto-controller about the next screen without clearing the caller's identity, and that asks
+for the task list, which needs `GET_TASKS` (`am_crash` "Permission Denial: getTasks()"). Automatic
+start waited the blind 60 s, because Android Auto's state was forgotten when the phone's Bluetooth
+dropped (wireless Android Auto stayed up) or was up before the switch went on. And this head unit
+has no `BluetoothDevice.isConnected()`, so a phone connected before could not be found.
+
+- **The screen:** Close screen and Back move it behind (`moveTaskToBack`), which clears the
+  identity first; nothing calls `finish()`. Asking for `GET_TASKS` instead would be a scope change.
+- **Listen at once:** when the followed phone's Bluetooth connects, the service listens at once (a
+  listener sends nothing over the air). The phone saw its Bluetooth connect too and calls first.
+  The head unit calls the phone only as a backup: not before 15 s after it began following it,
+  5 s after Android Auto is up, or 60 s after following with no Android Auto event.
+- **Android Auto's state** is kept when the phone's Bluetooth drops; it is forgotten when the head
+  unit shuts down and when the switch changes (the events are only heard with it on).
+- **A phone connected already** (the switch on mid-drive, the process started again): the service
+  asks the car's own hands-free unit, Broadcom's `com.broadcom.bt` library (`BluetoothHfDevice`,
+  a public `BluetoothProfile`): `getProxy`, the profile's `getConnectedDevices`, `closeProxy`, by
+  reflection, read only, the library optional. The owner's decision (2026-12-04): `PhoneLookup` and
+  those calls only; all other Broadcom or OEM Bluetooth use stays out (`tests/check_hu_scope.sh`).
+  Where it cannot tell (no library, no answer in 4 s; `isConnected()` is tried too), it listens
+  120 s for any paired phone and follows the first one that connects.
+- **Parked or shut down:** nothing starts until the car is back (unparked, wake, Android Auto up,
+  or Start or the switch on the screen), even when the phone's Bluetooth drops and connects again
+  meanwhile. Start while it waits calls the phone back at once. This is kept across a restart of the
+  app in the same boot (the kernel's boot id), in the app's preferences, with the last byte of the
+  followed phone's address (as the logs show it; no full address is stored); a restarted app matches
+  it to the one paired phone ending in that byte, and calls it back when the car is back. It is
+  removed when the car is back, and ignored after a new boot.
+- **Android Auto's state not known** (the app was started again since the last event): the call
+  back when the car is back comes after 15 s instead of 60 s, sooner if Android Auto comes up.
+- **Two phones:** when the followed phone's Bluetooth goes while another paired phone is still
+  connected (heard since the switch went on), the head unit follows that one; with none heard, it
+  asks the hands-free unit again.
+- **The phone app closing** now says goodbye with `closed`; only the person's Disconnect (`user`)
+  stops the head unit calling the phone back ([ADR 0008](0008-reconnect-policy.md)).
+- **Evidence:** the log and the screen show Android's own view of the service and the process
+  (`getRunningServices`: started, foreground; `getRunningAppProcesses`: importance), to explain
+  the `oom_adj` 7 run 2 measured behind Android Auto with the foreground service on.
+- **Tested before the car:** the decisions are in `core` (`HeadUnitPolicy`, with the phone's
+  `PhonePolicy`) and run in `tests/core.sh` against simulated drives (`ReconnectSim`: drive start,
+  the owner's Bluetooth toggle, drops, parking, QuickBoot, restarts, both sides calling at once, and
+  random overlapping trouble), each checked for connecting without a tap, one session at a time,
+  and no calling on and on.
+
 ## Consequences
 
 - `tests/check_hu_scope.sh` allows the test screen, `AutoStart`, `AndroidAutoEvents` and `CarEvents`
   as exported components, requires the first two receivers to ship disabled and `CarEvents` to need
   `DEVICE_POWER`, allows only the two ACL actions, HMG-API's two event actions and the screen's
-  `MAIN`, and still refuses `BOOT_COMPLETED`.
+  `MAIN`, and still refuses `BOOT_COMPLETED`. From 0.4.2 it allows Broadcom's hands-free class in
+  `PhoneLookup` only (`getProxy`, `closeProxy`; no private reflection) and the `com.broadcom.bt`
+  library only as optional.
 - The phone side reconnects by itself only while its test app is in front (0.4.0, "Stay connected",
   [ADR 0008](0008-reconnect-policy.md)). In the background that needs a foreground service of type
   `connectedDevice` and a way to notice the car connecting (Companion Device Manager or the same

@@ -2,8 +2,8 @@
 
 Manual tests of the Bluetooth echo proof of concept on the real car and phone. Run 1 (0.1.0, a
 NEMESIS package, 2026-12-04) passed tests 1, 2, 5 and a soak ([compatibility.md](compatibility.md));
-what is left, and what 0.2.0, 0.3.0, 0.4.0 and 0.4.1 add, is in Run 2 below. From 0.3.0 the head unit side
-is an HMG-API mod ([ADR 0007](decisions/0007-hmgapi-mod-only.md)). A test passes only when a run's
+what is left, and what 0.2.0, 0.3.0, 0.4.0 and 0.4.1 add, is in Run 2 below; Run 3 (0.4.2) tests
+the automatic reconnect and the closed screen. From 0.3.0 the head unit side is an HMG-API mod ([ADR 0007](decisions/0007-hmgapi-mod-only.md)). A test passes only when a run's
 logs show it.
 
 ## Rules
@@ -332,6 +332,74 @@ or a Bluetooth icon for Bridge POC shows anywhere on the head unit. If the sessi
       phone works as usual and lifts it.
    6. Throughout, look for `refused, a session is already open` on either side (both dialled at
       once) and note whether the phone sorted it out by itself.
+
+## Run 3 (0.4.2)
+
+Run 2's second part (0.4.1) found that closing the screen crashed the app (it was not Android ending
+it), that Android Auto's events do arrive after a restart, that this head unit cannot say which phone
+is connected through Android, and that the owner's phone never got the ACL broadcasts, so Stay
+connected never noticed the car or its own Bluetooth coming back ([compatibility.md](compatibility.md)).
+What 0.4.2 changes ([ADR 0005](decisions/0005-head-unit-starts-with-the-phone.md), [ADR
+0008](decisions/0008-reconnect-policy.md)):
+
+- Close screen and Back put the screen behind instead of closing it; the service goes on.
+- Head unit with Automatic start on: when the phone's Bluetooth connects it listens at once and only
+  calls the phone as a backup (15 s at the earliest; 5 s after Android Auto is up; 60 s with no
+  Android Auto event). Android Auto's state is kept when the phone's Bluetooth drops.
+- Switched on mid-drive, it asks the car's hands-free unit which phone is connected (Broadcom's
+  library, read only; the owner's decision), else listens 120 s for any paired phone.
+- Parked or shut down: nothing starts until the car is back, even if the phone's Bluetooth bounces.
+- Phone with Stay connected on: learns the car's link from the hands-free and audio profiles and
+  its own Bluetooth state as well as the ACL broadcasts, logs every Bluetooth event, and calls the
+  head unit 3 s after the car's Bluetooth connects or once it is seen connected after its own
+  Bluetooth comes back on. The app closing says goodbye with `closed`, which no longer stops the head
+  unit calling it back.
+- The log and the screen's PROCESS line show Android's own view of the service and the process.
+
+Install as above, then restart the head unit once. On the head unit switch **Automatic start** on;
+on the phone choose the car and switch **Stay connected** on, and keep the app in front. Press
+**Note…** at each change, and **Save to USB** and **Share log** after each part.
+
+1. **The closed screen:** with a session up and a soak running, **Close screen**, go to Android
+   Auto, and wait a minute. Expect the soak to run on, and in the log `screen hidden; foreground
+   service yes; …` with Android's view (`service: started, foreground`, `importance …`), then
+   `screen hidden 5 s ago: process still running, …` and the same 30 s later. Open the tile: the
+   `APP` line keeps the same instance id. Repeat with Back. A crash or `system.txt` with `am_crash`
+   is a fail. Note the importance shown behind Android Auto (open question 25).
+2. **A new drive, no taps:** the car off, the phone's Bluetooth on. Turn the car on and start
+   Android Auto as usual. Expect on the phone `the car's Bluetooth connected (…)` and Stay connected
+   "listening, and calling the head unit in 3 s", then connected; on the head unit `auto: … connected;
+   listening for it now, and calling it in … s unless it calls first`, then `following … (it
+   connected)` or the phone's session. Note how long from the car's start to connected, the source
+   the phone named (ACL broadcast, a profile, or the regular look), and whether Android Auto came up
+   as usual. Once with wireless and once with wired Android Auto, if both are at hand.
+3. **The owner's Bluetooth toggle:** connected, Android Auto playing music. Turn the phone's
+   Bluetooth off; Android Auto turns it back on. Expect on the phone `this phone's Bluetooth is off`,
+   then `this phone's Bluetooth is on`, "Bluetooth is on again: listening; calling the car once its
+   Bluetooth connects", then `the car's Bluetooth connected (…)` and connected again with no tap.
+   On the head unit, Android Auto's state stays known: its backup call is at most 15 s after the
+   phone's Bluetooth connected. Do it three times. Note the time from Bluetooth back on to connected
+   each time.
+4. **Switched on mid-drive:** connected through Android Auto, Automatic start off and no session.
+   **Refresh probe**: the `[Phone connected to the car]` section says what the hands-free unit
+   answered. Switch Automatic start on. Expect `auto: … is connected already (automatic start
+   switched on)` and the phone connecting (Stay connected on, it may already be calling), or `AUTO`
+   saying it listens 120 s for a paired phone. Either way, the answer is open question 26.
+5. **Parked and back:** a session up; park (P, car off, driver's door open). Expect the goodbye and
+   `car: the car is parked; stopped, still following …`. If the phone's Bluetooth drops and comes back
+   while parked, expect `auto: … connected again; the car is not back yet: waiting` and no session.
+   Get back in and drive off (or unpark): expect `auto: the car is on again; listening, and calling …
+   back in …` and the phone connected again by itself.
+6. **The phone app closed and opened:** with a session up, close the phone app (swipe it away).
+   Expect on the head unit `call back: … said goodbye (closed); it may be called back when the car is
+   back`. Open the app again: Stay connected calls the head unit and connects.
+7. **Disconnect still means stop:** **Disconnect** on the phone. Expect `said goodbye (user); the
+   head unit waits for it`, and no call from the head unit after a park and unpark. Turn the phone's
+   Bluetooth off and on: the car's Bluetooth connecting again lifts it, and the phone connects.
+8. **The phone's Bluetooth events:** after the run, the phone's Car's Bluetooth line says `ACL
+   events seen N` (open question 27); the shared log has a `bluetooth event:` line for each event.
+9. What is left of Run 2 (steps 2 to 9) can go on with 0.4.2. Its expected head unit lines from
+   before 0.4.2 (`listening once Android Auto is up, or in 60 s`) now read as in step 2 above.
 
 ## Coverage of design section 15
 

@@ -6,6 +6,7 @@ import android.os.SystemClock;
 import com.gen5w.bridge.core.Clock;
 import com.gen5w.bridge.core.Closing;
 import com.gen5w.bridge.core.EchoHandler;
+import com.gen5w.bridge.core.HeadUnitPolicy;
 import com.gen5w.bridge.core.Protocol;
 import com.gen5w.bridge.core.Redact;
 import com.gen5w.bridge.core.ServerSession;
@@ -21,8 +22,9 @@ import java.util.Map;
  *
  * One session at a time: when the phone and the head unit dial each other at the same moment, the
  * second connection is refused (closed at once), and the phone, which redials after a drop, sorts
- * it out. When the phone says goodbye itself (bridge.closing, protocol 0.3), the head unit does not
- * call it back until it connects again by itself (ADR 0008).
+ * it out (core ReconnectSim tests both orders). Sessions starting and ending, and the phone's own
+ * goodbye (bridge.closing, protocol 0.3), go to the policy (Auto), which decides about calling back
+ * (ADR 0008).
  */
 final class Sessions {
     private Sessions() {}
@@ -42,7 +44,7 @@ final class Sessions {
     /**
      * Ends the current session, if any, with notice (bridge.closing): the phone is told why and
      * whether the head unit will call it back, and hangs up, or the session is closed when
-     * Closing.GRACE_MS has passed. With callBack, the phone is remembered for Start (owedPhone).
+     * Closing.GRACE_MS has passed. With callBack, the policy remembers the phone for Start.
      * Blocks the caller for up to about GRACE_MS + 0.5 s, whatever the link does (a write stuck on
      * a dying link is cut off by closing the socket): call it off the screen's and the service's
      * main thread.
@@ -51,10 +53,8 @@ final class Sessions {
         final ServerSession s = Status.current;
         if (s == null) return;
         String address = Status.currentAddress;
-        if (callBack && address != null) {
-            Status.owedPhone = address;
-            Status.callBack = "owed to " + Redact.address(address) + " (" + reason + ")";
-        }
+        HeadUnitPolicy p = Auto.policy();
+        if (p != null) p.onGoodbyeSent(address, reason, callBack);
         final boolean[] hungUp = new boolean[1];
         Thread t = new Thread("bridge-goodbye") {
             public void run() {
@@ -118,13 +118,8 @@ final class Sessions {
             Status.currentDirection = direction;
             Status.currentSinceUptime = SystemClock.elapsedRealtime();
         }
-        if (address != null) {
-            if (address.equalsIgnoreCase(Status.owedPhone)) Status.owedPhone = null;
-            if (address.equalsIgnoreCase(Status.noCallBack)) {
-                Status.noCallBack = null;
-                HLog.i("call back: " + peer + " is back by itself; it may be called back again");
-            }
-        }
+        HeadUnitPolicy policy = Auto.policy();
+        if (policy != null) policy.onSessionStarted(address, "phone connected in".equals(direction));
         long t0 = SystemClock.elapsedRealtime();
         HLog.i("session " + connId.substring(0, 6) + " started: " + direction + ", peer " + peer);
         try {
@@ -135,14 +130,9 @@ final class Sessions {
             Status.lastEnd = s.endReason() + " after " + secs + " s (" + s.requests() + " requests, "
                     + s.errorsSent() + " errors sent)";
             Map<String, Object> bye = s.peerGoodbye();
-            if (bye != null && address != null) {
-                // the phone ended it on purpose: no call back until it comes back by itself
-                Status.noCallBack = address;
-                if (address.equalsIgnoreCase(Status.owedPhone)) Status.owedPhone = null;
-                Status.callBack = "not calling " + peer + " back: it said goodbye (" + Closing.describe(bye) + ")";
-                HLog.i("call back: " + peer + " said goodbye (" + Closing.reason(bye)
-                        + (Closing.callBack(bye) ? ", it will connect again itself" : ", no call back")
-                        + "); the head unit waits for it");
+            if (bye != null) {
+                HLog.i("session " + connId.substring(0, 6) + ": " + peer + " said goodbye (" + Closing.describe(bye)
+                        + (Closing.callBack(bye) ? "; it will connect again itself" : "") + ")");
             }
             synchronized (ONE_AT_A_TIME) {
                 if (Status.current == s) { // not a newer session that took over after this one ended
@@ -151,6 +141,9 @@ final class Sessions {
                 }
             }
             HLog.i("session " + connId.substring(0, 6) + " ended: " + Status.lastEnd);
+            // the phone's own goodbye: "user" (its Disconnect) means not called back until it is back
+            if (policy != null) policy.onSessionEnded(address, bye == null ? null : Closing.reason(bye));
+            Auto.refresh();
         }
     }
 }

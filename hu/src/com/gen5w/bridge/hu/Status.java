@@ -23,28 +23,7 @@ final class Status {
     static volatile int registrationFailures;
     static volatile long listeningSinceUptime;
 
-    // automatic start: the phone being followed (full address, in memory only: never shown or logged whole)
-    static volatile String autoPhone;
-    static volatile long autoSinceUptime;
-    static volatile String auto = "off";
-    static volatile String autoDetail = "";
-    /** With no phone followed: what the last look for a phone already connected found ("" none yet). */
-    static volatile String autoHint = "";
-    /**
-     * The owner pressed Stop (or switched automatic start off): no look for a phone connected already
-     * until Start, the switch going on, or a phone's Bluetooth connecting again. In memory only.
-     */
-    static volatile boolean ownerStopped;
-    /** Android Auto is connected (HMG-API's events; only known with automatic start on). */
-    static volatile boolean aaUp;
-
-    // calling the phone back (0.4.0, ADR 0008). Full addresses, in memory only.
-    /** The phone told "callBack: true" in our goodbye: Start calls it back. */
-    static volatile String owedPhone;
-    /** The phone that said goodbye itself: never called back until it connects again by itself. */
-    static volatile String noCallBack;
-    /** The last call-back decision, for the screen. */
-    static volatile String callBack = "";
+    // automatic start and calling back: the policy keeps them (Auto, core HeadUnitPolicy)
 
     // the outgoing connection (the head unit connects to the phone)
     static volatile String reverse = "idle";

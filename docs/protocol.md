@@ -95,7 +95,7 @@ Result:
 
 ```json
 {"protocol":"0.3",
- "server":{"name":"Gen5W Bridge POC (head unit)","version":"0.4.1","platform":"android-19"},
+ "server":{"name":"Gen5W Bridge POC (head unit)","version":"0.4.2","platform":"android-19"},
  "instance":"3f9a0c1d2b4e5f60","connection":"a1b2c3d4e5f60718",
  "transport":"rfcomm","auth":"none",
  "methods":["bridge.hello","bridge.ping"],
@@ -145,7 +145,7 @@ other side to hang up, then closes the connection itself.
 
 | Name | Type | Meaning |
 | --- | --- | --- |
-| `reason` | string | From the head unit: `shutdown` (the head unit is about to shut down: the car's system turning off), `parked` (the car is off, in P, and the driver got out), `stopped` (the bridge was stopped on the head unit's screen). From the phone: `user` (a person disconnected on the phone). A receiver shows any other value as a short word only, and must accept new ones |
+| `reason` | string | From the head unit: `shutdown` (the head unit is about to shut down: the car's system turning off), `parked` (the car is off, in P, and the driver got out), `stopped` (the bridge was stopped on the head unit's screen). From the phone: `user` (a person disconnected on the phone), `closed` (since 0.4.2: the phone app is closing; before, it sent `user`). A receiver shows any other value as a short word only, and must accept new ones |
 | `closeInMs` | integer | How long the sender waits for the other side to hang up (1000 today) |
 | `callBack` | boolean | Since 0.3. `true`: the sender expects to be back soon and will connect again itself, so the receiver should wait with a listener and not dial. `false` or missing (a 0.2 sender): no call back is promised; only something new (the car's Bluetooth connecting again, a person's tap) starts the next session |
 
@@ -156,7 +156,9 @@ other side to hang up, then closes the connection itself.
 
 What the head unit sends today: `parked` with `callBack: true` when automatic start is on (it calls
 back when the car is unparked or woken), else `false`; `stopped` with `true` (Start calls back);
-`shutdown` with `false`. The phone sends `user` with `false`.
+`shutdown` with `false`. The phone sends `user` (Disconnect) or `closed` (the app closing), both with
+`false`. The head unit never calls back a phone that sent `user` until that phone comes back by
+itself; after `closed` it may still call it back when the car is back.
 
 The receiver then:
 
@@ -165,7 +167,7 @@ The receiver then:
   does instead: the phone keeps a listener for the head unit's call back; the head unit waits for
   the phone);
 - shows the reason ("the car is parked", "the head unit is shutting down", "disconnected on the
-  phone").
+  phone", "the phone app closed").
 
 Each side sends it when it can (on the head unit: HMG-API's `shutdown` and `parked` car events, and
 Stop on its screen; on the phone: Disconnect, and the app's screen closing). When the link drops

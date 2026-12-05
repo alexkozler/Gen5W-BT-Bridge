@@ -24,14 +24,16 @@ Gradle. [Learning from it](#learning-from-it) maps where each piece is, and
 
 ## Status
 
-Current version: **0.4.1**, built but not yet run on the car. Run 1 used 0.1.0; run 2 began with
-0.4.0, whose head unit app Android ended within seconds of its screen closing. 0.4.1 keeps it
-running in the foreground and saves the evidence of what ends it.
+Current version: **0.4.2**, built but not yet run on the car. Run 1 used 0.1.0; run 2 used 0.4.0 and
+0.4.1, and found that closing the head unit app's screen crashed it on this head unit, and that the
+two sides did not find each other by themselves. 0.4.2 puts the screen behind instead, and connects
+the phone and the car with no taps when both have their automatic switch on (simulated on the PC
+first; run 3 checks it in the car).
 
 | Phase | What | State |
 | --- | --- | --- |
 | 0 | Research: what Gen5W, NEMESIS and HMG-API offer | Done ([phase0-audit.md](docs/phase0-audit.md)) |
-| 1 | Bluetooth test link, test messages only | **Works on one car** (0.1.0): a 2022 Ioniq 5 (US, software 260903) with an Android 17 phone, both directions, no failed message in a first run. The Android Auto, call and uninstall checks still need a logged run (run 2, with 0.4.1) |
+| 1 | Bluetooth test link, test messages only | **Works on one car** (0.1.0): a 2022 Ioniq 5 (US, software 260903) with an Android 17 phone, both directions, no failed message in a first run. The Android Auto, call and uninstall checks still need a logged run (run 3, with 0.4.2) |
 | 2 | A safe, authenticated link that starts and stops with the phone and the car, and reconnects by itself | Started: starting with the phone, stopping with the car, and reconnecting both ways (with a heartbeat, [ADR 0008](docs/decisions/0008-reconnect-policy.md)) are built, not yet car-tested; the phone side only while its test app is in front. Authentication is proposed ([ADR 0006](docs/decisions/0006-app-level-authentication.md)), not built |
 | 3 | Reading vehicle data (battery and climate status), through HMG-API | Not started |
 | 4 | Showing it in Android Auto: an app in its launcher, and a widget if Android Auto allows one | Not started |

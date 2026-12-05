@@ -2,7 +2,10 @@
 
 Status: accepted for testing in 0.4.0 (2026-12-04). The phone side runs only while the test app is in
 front ("Stay connected"); the Android Auto app (Phase 2) takes the same rules into a background
-service.
+service. Changed in 0.4.2: the phone calls first when the car's Bluetooth connects, and when its own
+Bluetooth comes back on; the head unit listens at once and calls only as a backup; the phone app
+closing is its own goodbye (`closed`). Both halves are now in `core` (`PhonePolicy`,
+`HeadUnitPolicy`) and run against each other in simulated drives (`ReconnectSim`, `tests/core.sh`).
 
 ## Context
 
@@ -23,20 +26,25 @@ service.
 
 Every automatic try is tied to evidence that the other side is there: **the car's Bluetooth link to
 the phone (ACL) is up**, as Android's `ACL_CONNECTED`/`ACL_DISCONNECTED` broadcasts say on each side
-(on the head unit with automatic start on; on the phone while the app is in front). When it goes,
+(on the head unit with automatic start on; on the phone while the app is in front). From 0.4.2 the
+phone also reads it from the public hands-free and audio profiles and from its own Bluetooth being
+on, because car run 2 got no ACL broadcast on the owner's phone. When it goes,
 both sides stop everything: no listener, no retries. And every dial is bounded: a few tries, or a
 minute, never a loop.
 
 | What happened | Phone | Head unit |
 | --- | --- | --- |
 | The app wants the car (0.4.0: Stay connected switched on, the app opened with it on, or Connect) | Calls the head unit (4 tries), and keeps a listener | Listens (if started) |
-| The car's Bluetooth connects (a new drive) | Listens; forgets an earlier Disconnect | Waits for Android Auto (60 s at most), then listens **and calls the phone it follows**; forgets the phone's earlier goodbye |
+| The car's Bluetooth connects (a new drive) | 0.4.2: listens, and **calls the head unit 3 s later** (4 tries); forgets an earlier Disconnect | 0.4.2: listens at once; calls the phone it follows only if it has not called: no sooner than 15 s after following, 5 s after Android Auto is up, or after 60 s with no Android Auto event; forgets the phone's earlier goodbye |
+| This phone's Bluetooth comes back on (0.4.2; Android Auto turns it back on by itself) | Listens; calls once the car's Bluetooth is seen connected, or 10 s later if it cannot tell | Sees the phone's Bluetooth connect (the row above) |
 | The head unit is back: Android Auto up, `unparked`, `wake`, or Start after Stop | Listening already | Listens and calls the phone back (at once if Android Auto never went down, else once it is up) |
 | The link drops with no goodbye (out of range, a dead link found by the heartbeat) | Calls again at once, then after about 1, 2, 4 and 8 s, every 8 s, for up to 60 s; listens meanwhile, and only listens after that | Listens (it registers again after every session) |
 | Head unit's goodbye `parked` (callBack true with automatic start on) or `stopped` (true) | Hangs up, listens | Calls back when it is back (row 3) |
 | Head unit's goodbye `shutdown` (callBack false) | Hangs up; listens while the car's Bluetooth stays up | Keeps following the phone while its Bluetooth stays up, in case this is a QuickBoot suspend: `wake` then counts as row 3 |
-| Phone's goodbye `user` (Disconnect, or the app closing) | Nothing automatic until Connect, the switch, or the car's Bluetooth connecting again | Does not call that phone back; listens for it. Forgets this when the phone connects by itself, its Bluetooth connects again, or the owner taps Connect to a phone |
-| The car's Bluetooth disconnects | Stops listening and redialling | Stops everything (as since 0.2.0) |
+| Phone's goodbye `user` (Disconnect; in 0.4.0 and 0.4.1 also the app closing) | Nothing automatic until Connect, the switch, or the car's Bluetooth connecting again | Does not call that phone back; listens for it. Forgets this when the phone connects by itself, its Bluetooth connects again, or the owner taps Connect to a phone |
+| Phone's goodbye `closed` (0.4.2: the app closing) | (The app is gone; opened again with Stay connected on, it calls) | Listens; may still call it back when the car is back (row 3) |
+| The car's Bluetooth disconnects, or this phone's Bluetooth turns off | Stops listening and redialling (0.4.2: waits for Bluetooth to come back on) | Stops everything (as since 0.2.0) |
+| The car is parked or shut down, and the phone's Bluetooth drops and connects again before the car is back (0.4.2) | As above | Follows the phone but starts nothing until the car is back (unparked, `wake`, Android Auto up, or the owner at the screen) |
 | Both dial at the same moment | One session at a time: the second connection is closed at once | The same |
 
 The `callBack` hint in `bridge.closing` (protocol 0.3) says which of these rows the receiver is in.
@@ -45,7 +53,9 @@ wake the head unit could not promise); the hint changes what it shows. The head 
 phone's goodbye to stop calling it.
 
 A dial collision can end with both connections closed (each side kept the one the other refused).
-Then the phone sees a drop and redials, and the head unit only listens, so the next try wins.
+Then the phone sees a drop and redials, and the head unit only listens, so the next try wins. From
+0.4.2 the head unit's own call comes at least 15 s after the phone's Bluetooth connects, so the phone
+(3 s) has usually called before it.
 
 A session the head unit takes and closes before `bridge.hello` has worked (it refused the phone: a
 session already open, or not the phone it follows) is one more failed try inside the redial window
@@ -85,8 +95,12 @@ so the heartbeat never keeps a parked car awake.
   rules in a `connectedDevice` foreground service, started when the car connects (Companion Device
   Manager, open question 10) and when the app is opened in Android Auto.
 - The phone does not know the car's Bluetooth state when the app starts (no public call for it):
-  until the first broadcast it treats it as "maybe up", so Stay connected's first call can fail
-  against a car that is off (4 tries, then it listens).
+  until the first broadcast or profile look it treats it as "maybe up", so Stay connected's first call
+  can fail against a car that is off (4 tries, then it listens). From 0.4.2 the hands-free and audio
+  profiles answer within a moment (every 2 s while the app is in front), so this is short.
+- Whether the phone is connected to the car on the hands-free or audio profile says that the car's
+  Bluetooth link is up; with neither (a car paired for neither, or both turned off for the car in the
+  phone's settings) the phone sees only the ACL broadcasts, if they come.
 
 ## Open
 

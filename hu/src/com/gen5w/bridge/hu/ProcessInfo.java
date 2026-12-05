@@ -7,12 +7,18 @@ import android.os.Looper;
 
 import java.io.BufferedReader;
 import java.io.FileReader;
+import java.util.List;
 
 /**
- * How likely Android is to end this app's process. Car run 2 (0.4.0) found it ended within seconds
- * of the test screen closing; 0.4.1 runs the service in the foreground and records this to learn
- * why. Read-only: the process's own priority (/proc/self), the memory figures ActivityManager gives
- * any app, and the low-memory killer's thresholds (world-readable kernel parameters).
+ * How likely Android is to end this app's process. Read-only: the process's own priority
+ * (/proc/self), Android's own view of this app's service and process (ActivityManager's
+ * getRunningServices and getRunningAppProcesses, which need no permission; not getRunningTasks,
+ * which needs GET_TASKS), the memory figures ActivityManager gives any app, and the low-memory
+ * killer's thresholds (world-readable kernel parameters).
+ *
+ * Car run 2 measured oom_adj 7 ("previous") with the foreground service on, while hidden behind
+ * Android Auto; stock 4.4 puts a foreground service at 2. android() logs whether Android itself
+ * sees the service as in the foreground, to tell the two apart (0.4.2).
  */
 final class ProcessInfo {
     private static final Handler main = new Handler(Looper.getMainLooper());
@@ -25,10 +31,81 @@ final class ProcessInfo {
         return "oom_adj " + first("/proc/self/oom_adj") + ", oom_score_adj " + first("/proc/self/oom_score_adj");
     }
 
+    /**
+     * Android's view: "Android: service started, foreground yes; process importance 125 (perceptible),
+     * reason 0, lru 0". Each part says "not readable" when Android refuses or does not list it.
+     */
+    static String android(Context c) {
+        StringBuilder b = new StringBuilder("Android: service ");
+        ActivityManager am;
+        try {
+            am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+        } catch (RuntimeException e) {
+            return "Android: not readable (" + e.getClass().getSimpleName() + ")";
+        }
+        try {
+            String mine = c.getPackageName();
+            ActivityManager.RunningServiceInfo found = null;
+            List<ActivityManager.RunningServiceInfo> list = am.getRunningServices(200);
+            if (list != null) {
+                for (ActivityManager.RunningServiceInfo r : list) {
+                    if (r.service != null && mine.equals(r.service.getPackageName())
+                            && BridgeService.class.getName().equals(r.service.getClassName())) {
+                        found = r;
+                        break;
+                    }
+                }
+            }
+            if (found == null) {
+                b.append("not running");
+            } else {
+                b.append(found.started ? "started" : "not started").append(", foreground ").append(found.foreground ? "yes" : "no");
+            }
+        } catch (RuntimeException e) {
+            b.append("not readable (").append(e.getClass().getSimpleName()).append(')');
+        }
+        b.append("; process ");
+        try {
+            int pid = android.os.Process.myPid();
+            ActivityManager.RunningAppProcessInfo me = null;
+            List<ActivityManager.RunningAppProcessInfo> procs = am.getRunningAppProcesses();
+            if (procs != null) {
+                for (ActivityManager.RunningAppProcessInfo p : procs) {
+                    if (p.pid == pid) {
+                        me = p;
+                        break;
+                    }
+                }
+            }
+            if (me == null) {
+                b.append("not listed");
+            } else {
+                b.append("importance ").append(me.importance).append(" (").append(importance(me.importance))
+                        .append("), reason ").append(me.importanceReasonCode).append(", lru ").append(me.lru);
+            }
+        } catch (RuntimeException e) {
+            b.append("not readable (").append(e.getClass().getSimpleName()).append(')');
+        }
+        return b.toString();
+    }
+
+    private static String importance(int i) {
+        switch (i) {
+            case ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND: return "foreground";
+            case ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE: return "visible";
+            case ActivityManager.RunningAppProcessInfo.IMPORTANCE_PERCEPTIBLE: return "perceptible";
+            case ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE: return "service";
+            case ActivityManager.RunningAppProcessInfo.IMPORTANCE_BACKGROUND: return "background";
+            case ActivityManager.RunningAppProcessInfo.IMPORTANCE_EMPTY: return "empty";
+            default: return "other";
+        }
+    }
+
     static String report(Context c) {
         StringBuilder b = new StringBuilder();
         b.append("this process: pid ").append(android.os.Process.myPid()).append(", ").append(priority())
                 .append(", foreground service ").append(Status.foreground ? "yes" : "no").append('\n');
+        b.append(android(c)).append('\n');
         try {
             ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
             ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo();
@@ -49,12 +126,12 @@ final class ProcessInfo {
      * Logs the process's priority 5 and 30 s after the screen went away. If the process is ended
      * first, the lines are missing: that is the finding.
      */
-    static void logLater(final String what) {
+    static void logLater(final Context c, final String what) {
         for (final long s : new long[] {5, 30}) {
             main.postDelayed(new Runnable() {
                 public void run() {
                     HLog.i(what + " " + s + " s ago: process still running, " + priority() + ", foreground service "
-                            + (Status.foreground ? "yes" : "no"));
+                            + (Status.foreground ? "yes" : "no") + "; " + android(c));
                 }
             }, s * 1000);
         }
@@ -75,6 +152,12 @@ final class ProcessInfo {
 
     private static long mb(long bytes) {
         return bytes / (1024 * 1024);
+    }
+
+    /** This boot of the head unit (the kernel's random boot id), or null: the same across a QuickBoot suspend. */
+    static String bootId() {
+        String id = first("/proc/sys/kernel/random/boot_id");
+        return "not readable".equals(id) || "empty".equals(id) ? null : id;
     }
 
     /** The first line of a small text file, or "not readable". */
