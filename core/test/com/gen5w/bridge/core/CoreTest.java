@@ -553,11 +553,14 @@ public final class CoreTest {
     static void clientGoodbye() throws Exception {
         final ServerSession[] srv = new ServerSession[1];
         final String[] why = new String[1];
+        // onClosed runs after awaitEnd's waiters are woken: wait for it, not for the end alone
+        final java.util.concurrent.CountDownLatch told = new java.util.concurrent.CountDownLatch(1);
         ClientSession s = new ClientSession(serve(fixtureHandler(), FAST, srv), Protocol.MAX_FRAME_BYTES, new ClientSession.Listener() {
             public void onNotification(String method, Map<String, Object> params) {}
 
             public void onClosed(String w) {
                 why[0] = w;
+                told.countDown();
             }
         });
         s.start();
@@ -572,6 +575,7 @@ public final class CoreTest {
         eq(Closing.USER, Closing.reason(srv[0].peerGoodbye()), "client goodbye: server kept the reason");
         check(!Closing.callBack(srv[0].peerGoodbye()), "client goodbye: server kept 'no call back'");
         check(s.awaitEnd(1000), "client goodbye: the client's reader ended");
+        check(told.await(1000, java.util.concurrent.TimeUnit.MILLISECONDS), "client goodbye: the client's listener heard the end");
         eq(StreamConnection.CLOSED_HERE + " (user), after the other side hung up as asked", why[0], "client goodbye: client's end reason");
         check(!s.closeGracefully(Closing.USER, 100, false), "client goodbye: nothing to say after the end");
 

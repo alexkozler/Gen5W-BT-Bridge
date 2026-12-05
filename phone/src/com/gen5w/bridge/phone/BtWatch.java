@@ -21,7 +21,7 @@ import java.util.List;
 
 /**
  * What this phone can tell about its Bluetooth and the car's link to it, for Stay connected (0.4.2),
- * while the screen exists. Car run 2: the ACL broadcasts never reached the app on the owner's phone
+ * while the app's link exists (Bridge: the screen or, from 0.5.0, the background service). Car run 2: the ACL broadcasts never reached the app on the owner's phone
  * (Android 17, a receiver registered at run time as not exported), and nothing noticed this phone's
  * Bluetooth coming back on. So, together (PhonePolicy.CarWatch weighs them):
  *
@@ -118,6 +118,18 @@ final class BtWatch {
     /** The Nearby devices permission was just granted: the profiles can be read now. */
     void permissionGranted() {
         if (started) proxiesNow();
+    }
+
+    /**
+     * The car's ACL or a profile "connected" reached the manifest receiver (CarConnected) and started
+     * the app: this watch, registered after that broadcast, did not get it (when it did too, nothing
+     * changes twice). A profile connected means the link is up, so either counts as the ACL one; the
+     * profiles, readable a moment later, confirm it.
+     */
+    void carSeen(String how) {
+        if (!started) return;
+        watch.acl(true, SystemClock.elapsedRealtime());
+        report(how + " broadcast (it started the app)");
     }
 
     void stop() {

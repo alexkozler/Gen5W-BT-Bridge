@@ -37,7 +37,7 @@ import java.util.concurrent.TimeUnit;
  * its own. The phone always asks (ClientSession) and the head unit always answers, whichever side
  * opened the Bluetooth link. One session at a time: a second connection is closed at once.
  *
- * Stay connected, while the app is in front, is decided by the policy (core PhonePolicy, ADR 0008,
+ * Stay connected is decided by the policy (core PhonePolicy, ADR 0008,
  * tested on the PC against the head unit's in simulated car scenarios: core/test ReconnectSim):
  * when to listen, when to call the head unit and for how long, what a goodbye or the person's
  * Disconnect means. This class does what it decides (PhonePolicy.Effects) and tells it what
@@ -48,8 +48,9 @@ import java.util.concurrent.TimeUnit;
  * Locks: the policy calls in with its own lock held; this class never calls the policy while it
  * holds its lock.
  *
- * The connection belongs to the screen: keeping it while the app is in the background needs a
- * connectedDevice foreground service (the Android Auto app, Phase 2).
+ * From 0.5.0 the connection belongs to the app's process (Bridge), not to the screen: the background
+ * service (LinkService, ADR 0009) holds it while Stay connected needs it (needsBackground), so it goes
+ * on with the screen closed.
  */
 final class Link {
     interface Events {
@@ -124,6 +125,15 @@ final class Link {
         return policy.stayOn();
     }
 
+    /**
+     * Stay connected has something to do or keep with the screen closed (core PhonePolicy.busy(): a
+     * session, or listening and calling while the car's Bluetooth is, or may be, connected): the
+     * background service stays while this is true.
+     */
+    boolean needsBackground() {
+        return policy.busy();
+    }
+
     /** "connected", "not connected" or "not known yet": the car's Bluetooth link to this phone. */
     String carLinkText() {
         return policy.carLinkText();
@@ -185,9 +195,10 @@ final class Link {
     }
 
     /**
-     * The screen closed: the session ends with the goodbye "closed" (the head unit may still call
-     * the phone back when the car is back; 0.4.2: "user" here left both sides waiting for each
-     * other after the app was opened again while the car was parked).
+     * The app's link ends (the screen closed with nothing for the background service to keep, or the
+     * service ended): the session ends with the goodbye "closed" (the head unit may still call the
+     * phone back when the car is back; 0.4.2: "user" here left both sides waiting for each other
+     * after the app was opened again while the car was parked).
      */
     void quit() {
         quitting = true;
@@ -195,7 +206,7 @@ final class Link {
             for (Runnable r : timers.values()) main.removeCallbacks(r);
             timers.clear();
         }
-        stopAll(Closing.CLOSED, "the screen closed: disconnecting");
+        stopAll(Closing.CLOSED, "the app closes: disconnecting");
         thread.quit(); // not quitSafely(): work still queued (a connect, a ping run) goes with the screen
     }
 

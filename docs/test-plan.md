@@ -417,6 +417,62 @@ unit's `SERVER` line no longer stays at `STOPPING` after the server has stopped 
 Automatic start off), and the phone's log counts a ping run stopped by hand (`ping: stopped after
 N of M: … ok, … failed; RTT …`). Install both as above; nothing else changes.
 
+It can also go on with 0.5.0 (below): the head unit side is the same as 0.4.3. On the phone, step 6
+(swiping the app away) then leaves the link up while Stay connected is on; switch Stay connected off
+first for step 6's old meaning.
+
+## Run 4 (0.5.0): the phone in the pocket
+
+0.5.0 keeps the phone side of Stay connected running with the app closed ([ADR
+0009](decisions/0009-phone-in-the-background.md)): a foreground service with a notification holds the
+link while Stay connected has something to do, and ends when it has not; the car's Bluetooth
+connecting (the link, or its hands-free or audio profile) starts it with the app closed. The phone's log now goes to a file as well, so Share log
+covers the app's process ending and starting again. Its screen shows two new lines: **Background**
+(whether the service runs) and **Battery** (the app's battery setting), and an **App settings**
+button. Its screen no longer stays on by itself. The head unit side is unchanged.
+
+Install both as above. On the phone open the app once: Stay connected on, the Nearby devices
+permission granted, and answer the notification question (either answer works; note which). Leave
+the battery setting at its default for steps 1 to 4 (open question 28); the Battery line says
+"optimized". Do not use Force stop in Android's settings during the run: it keeps the app from
+starting until it is opened again. Notes by hand (time and what happened) while the phone is in a
+pocket; **Note…** when the screen is open.
+
+1. **The screen closed during a session:** connected, Stay connected on. Expect a notification
+   "Bridge POC: connected". Start **Soak 5 min**, press Back, swipe the app away from Recents, and lock
+   the phone. Expect the soak to finish and the head unit to see no goodbye. Open the app afterwards:
+   the log has `screen: closed; the background service keeps the link`, then `screen: opened (the
+   background service holds the link)`, and the `Ping:` line has the soak's result.
+2. **A new drive, the app closed:** end a drive with the app closed (expect `background: nothing to
+   do until the car's Bluetooth connects again; the service ends` when the car's Bluetooth goes).
+   Next drive, phone locked in a pocket: start the car and Android Auto as usual and do not touch the
+   phone. Expect the head unit to get the phone's session, and the phone's notification to appear.
+   In the phone's log afterwards: `the car's Bluetooth connected (ACL, the manifest receiver):
+   starting the background service`, `the app starts (the background service)`, `background: the
+   service runs`, then "listening, and calling the head unit in 3 s" and connected (a moment later
+   the same for the profiles: `(hands-free profile, the manifest receiver): telling the background
+   service`). Note the time
+   from the car's start to connected. If the log says `Android refused to start the service`
+   instead, that is question 28's answer: set **App settings** > Battery > Unrestricted and repeat.
+3. **The owner's Bluetooth toggle, app closed:** as run 3 step 3 with the app closed. Expect the
+   service to end when the phone's Bluetooth goes off, and to start again from the car's Bluetooth
+   connecting, then connected with no tap. Three times.
+4. **Parked and back, app closed:** as run 3 step 5. Expect the service to end when the car's
+   Bluetooth goes, and to start again when the car is back, then connected.
+5. **Stop on the notification:** connected; tap **Stop**. Expect on the head unit `said goodbye
+   (user)`, the notification gone, and Stay connected off on the phone's screen. The next time the
+   car's Bluetooth connects the log says `Stay connected is off: nothing to do`, and nothing starts.
+   Switch Stay connected back on afterwards.
+6. **Disconnect, then the app closed:** **Disconnect** on the screen, then swipe the app away.
+   Expect the notification gone and nothing until the car's Bluetooth connects again (turn the
+   phone's Bluetooth off and on): then connected with no tap.
+7. **A long drive:** at least 30 minutes with the phone locked. Expect the session to stay up the
+   whole drive. Note the app's battery use from Android's battery page.
+8. If step 2 needed Unrestricted: once more with the default setting after a phone restart, to see
+   whether it was the setting.
+9. After the run, **Share log**: the log should cover the whole run, with a `the app starts (…)` line
+   each time the app's process started.
+
 ## Coverage of design section 15
 
 | Design scenario | Here |

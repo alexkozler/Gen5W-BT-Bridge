@@ -1,4 +1,4 @@
-Gen5W Bridge POC 0.4.3 (HMG-API mod "gen5w-bridge") - a test, not a feature
+Gen5W Bridge POC 0.5.0 (HMG-API mod "gen5w-bridge") - a test, not a feature
 ==========================================================================
 
 What it is

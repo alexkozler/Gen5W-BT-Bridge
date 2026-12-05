@@ -6,6 +6,8 @@ service. Changed in 0.4.2: the phone calls first when the car's Bluetooth connec
 Bluetooth comes back on; the head unit listens at once and calls only as a backup; the phone app
 closing is its own goodbye (`closed`). Both halves are now in `core` (`PhonePolicy`,
 `HeadUnitPolicy`) and run against each other in simulated drives (`ReconnectSim`, `tests/core.sh`).
+Changed in 0.5.0 ([ADR 0009](0009-phone-in-the-background.md)): the phone side runs with the app
+closed too, in a foreground service started by the car's Bluetooth connecting; the rules are the same.
 
 ## Context
 
@@ -26,7 +28,8 @@ closing is its own goodbye (`closed`). Both halves are now in `core` (`PhonePoli
 
 Every automatic try is tied to evidence that the other side is there: **the car's Bluetooth link to
 the phone (ACL) is up**, as Android's `ACL_CONNECTED`/`ACL_DISCONNECTED` broadcasts say on each side
-(on the head unit with automatic start on; on the phone while the app is in front). From 0.4.2 the
+(on the head unit with automatic start on; on the phone while the app is in front, and from 0.5.0
+with it closed). From 0.4.2 the
 phone also reads it from the public hands-free and audio profiles and from its own Bluetooth being
 on, because car run 2 got no ACL broadcast on the owner's phone. When it goes,
 both sides stop everything: no listener, no retries. And every dial is bounded: a few tries, or a
@@ -91,13 +94,14 @@ so the heartbeat never keeps a parked car awake.
 - With automatic start off and the phone on Stay connected, nobody dials after the car's Bluetooth
   connects (the phone listens, the head unit only listens after Start): tap Connect. The automatic
   path is the one this is for.
-- The phone side needs the app in front in 0.4.0. In Phase 2 the Android Auto app holds the same
-  rules in a `connectedDevice` foreground service, started when the car connects (Companion Device
-  Manager, open question 10) and when the app is opened in Android Auto.
+- The phone side needed the app in front in 0.4.x. From 0.5.0 a `connectedDevice` foreground service
+  holds the same rules with the app closed, started by the car's `ACL_CONNECTED` (a manifest receiver)
+  or by the screen ([ADR 0009](0009-phone-in-the-background.md)); Companion Device Manager (open
+  question 10) is the fallback. The Android Auto app (Phase 2) takes the same service.
 - The phone does not know the car's Bluetooth state when the app starts (no public call for it):
   until the first broadcast or profile look it treats it as "maybe up", so Stay connected's first call
   can fail against a car that is off (4 tries, then it listens). From 0.4.2 the hands-free and audio
-  profiles answer within a moment (every 2 s while the app is in front), so this is short.
+  profiles answer within a moment (every 2 s while the app runs), so this is short.
 - Whether the phone is connected to the car on the hands-free or audio profile says that the car's
   Bluetooth link is up; with neither (a car paired for neither, or both turned off for the car in the
   phone's settings) the phone sees only the ACL broadcasts, if they come.

@@ -21,6 +21,11 @@ package com.gen5w.bridge.core;
  * - The head unit's goodbye: listen only (it calls back). The person's Disconnect: nothing
  *   automatic until Connect, the switch, or the car's Bluetooth connecting again.
  * - The car's Bluetooth goes, or this phone's: stop listening and calling.
+ * - 0.5.0, the phone app in the background: busy() says whether Stay connected has anything to do or
+ *   keep; the app's background service runs while it is true and ends when it turns false. The car's
+ *   Bluetooth connecting starts the app again (its ACL broadcast); Stay connected switched on within
+ *   CAR_UP_DIAL_MS of the car's Bluetooth connecting waits out the rest of it before calling, as the
+ *   car's Bluetooth connecting does, so the head unit's app has time to start.
  *
  * Thread-safe (synchronized): the screen, the Bluetooth receivers, the connect thread, the listener
  * thread and the session threads all call in. Effects are called with the lock held and must not
@@ -78,6 +83,8 @@ public final class PhonePolicy {
     private String car;
     /** The car's Bluetooth link to this phone: null not known, TRUE connected, FALSE not. */
     private Boolean carUp;
+    /** When carUp last turned TRUE (the clock's time). */
+    private long carUpAt;
     private boolean bluetoothOn;
     private boolean userHungUp;
     private boolean windowUsed;
@@ -134,7 +141,15 @@ public final class PhonePolicy {
             text("waiting for the car's Bluetooth to connect");
         } else {
             fx.listen();
-            dial(CONNECT_TRIES, 0, 1, "stay connected", false);
+            long wait = Boolean.TRUE.equals(carUp) ? carUpAt + CAR_UP_DIAL_MS - clock.nowMs() : 0;
+            if (wait > 0) {
+                // the car's Bluetooth connected a moment ago (or it started the app in the background):
+                // the head unit's app is starting as well; call when it has had the time
+                fx.schedule(DIAL, wait);
+                text("the car's Bluetooth is connected: listening, and calling the head unit in " + (wait + 999) / 1000 + " s");
+            } else {
+                dial(CONNECT_TRIES, 0, 1, "stay connected", false);
+            }
         }
     }
 
@@ -191,6 +206,7 @@ public final class PhonePolicy {
         carUp = Boolean.valueOf(up);
         fx.log("the car's Bluetooth " + (up ? "connected" : "disconnected") + " (" + source + ")");
         if (up) {
+            carUpAt = clock.nowMs();
             userHungUp = false; // a new connection to the car: the last Disconnect was for the last one
             windowUsed = false;
             relistens = 0;
@@ -336,6 +352,16 @@ public final class PhonePolicy {
     /** For a redial run, before each try: whether to go on. */
     public synchronized boolean stillRedialling() {
         return stay && !userHungUp && bluetoothOn && !Boolean.FALSE.equals(carUp);
+    }
+
+    /**
+     * Whether Stay connected has something to do or to keep (0.5.0): a session, or a listener and
+     * calls while the car's Bluetooth is connected or not known yet. The phone app's background
+     * service runs while this is true; when it turns false the service ends, and the car's
+     * Bluetooth connecting again starts it.
+     */
+    public synchronized boolean busy() {
+        return stay && (connected || wantsListener());
     }
 
     /** Whether Stay connected wants a listener now. */

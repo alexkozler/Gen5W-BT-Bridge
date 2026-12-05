@@ -41,6 +41,7 @@ public final class ReconnectSim {
     static final long HFP_AFTER_ACL = 1500; // the hands-free profile connects after the link
     static final long POLL = 2000; // the phone app's look at the profiles
     static final long BROADCAST = 50;
+    static final long PHONE_PROCESS_START = 300; // a broadcast starting the phone app's process (0.5.0)
 
     public static void main(String[] args) {
         int seeds = 20;
@@ -135,8 +136,18 @@ public final class ReconnectSim {
         boolean autoOn = true;
         boolean phoneAclEvents = true;
         boolean phoneProfiles = true;
+        /** How long after the car's link its hands-free profile connects. */
+        long hfpAfterAcl = HFP_AFTER_ACL;
         boolean huLookup = true;
         boolean phoneStay = true;
+        /**
+         * 0.5.0: the phone app keeps Stay connected going in a background service, and the car's
+         * Bluetooth connecting (its ACL broadcast) starts it. Off: as 0.4.x, the app runs only while
+         * its screen is open.
+         */
+        boolean phoneBackground;
+        /** Android refuses to start the phone app's background service from the broadcast. */
+        boolean phoneBackgroundRefused;
         /**
          * Both sides dialled at once: each keeps the session it saw first and closes the other. With
          * this on, the two sides saw them in a different order, so both sessions close (the phone's
@@ -214,6 +225,12 @@ public final class ReconnectSim {
             log("WORLD", "the phone's Bluetooth link to the car is up");
             hu.aclBroadcast(PHONE, true);
             phone.aclBroadcast(true);
+            final long since = aclSince;
+            at(hfpAfterAcl, new Runnable() {
+                public void run() {
+                    if (acl && aclSince == since) phone.profileBroadcast();
+                }
+            });
         }
 
         void linkDown(String why) {
@@ -626,7 +643,7 @@ public final class ReconnectSim {
                 public void run() {
                     List<String> r = null;
                     if (w.huLookup) {
-                        boolean hf = w.acl && w.now - w.aclSince >= HFP_AFTER_ACL;
+                        boolean hf = w.acl && w.now - w.aclSince >= w.hfpAfterAcl;
                         r = hf ? Collections.singletonList(PHONE) : Collections.<String>emptyList();
                     }
                     policy.onLookup(r);
@@ -671,7 +688,10 @@ public final class ReconnectSim {
         final World w;
         PhonePolicy policy;
         PhonePolicy.CarWatch watch;
+        /** The app runs (its screen, or from 0.5.0 its background service): it has a policy. */
         boolean open;
+        /** Its screen is open. */
+        boolean screen;
         int gen;
         boolean listening;
         boolean listenWanted;
@@ -683,6 +703,16 @@ public final class ReconnectSim {
         }
 
         void openApp() {
+            screen = true;
+            if (open) {
+                w.log("PHONE", "screen opened (the app ran in the background)");
+            } else {
+                start("app opened");
+            }
+            if (w.phoneStay) policy.onStay(true); // opening the screen counts as asking for the car
+        }
+
+        private void start(String how) {
             open = true;
             gen++;
             listening = false;
@@ -690,15 +720,29 @@ public final class ReconnectSim {
             timers.clear();
             policy = new PhonePolicy(w.clock, this, w.phoneBt);
             watch = new PhonePolicy.CarWatch(w.phoneBt);
-            w.log("PHONE", "app opened");
+            w.log("PHONE", how);
             policy.onCar("car");
-            if (w.phoneStay) policy.onStay(true);
             poll(gen);
         }
 
+        /** The screen closes: from 0.5.0 the background service goes on while Stay connected is busy. */
         void closeApp() {
+            if (!screen) return;
+            screen = false;
+            if (open && keepsRunning()) {
+                w.log("PHONE", "screen closed; the background service goes on");
+                return;
+            }
+            end("app closed");
+        }
+
+        private boolean keepsRunning() {
+            return w.phoneBackground && w.phoneStay && policy.busy();
+        }
+
+        private void end(String what) {
             if (!open) return;
-            w.log("PHONE", "app closed");
+            w.log("PHONE", what);
             if (w.session != null) w.endSession("the phone's goodbye (the app closed)", null, false, Closing.CLOSED);
             open = false;
             gen++;
@@ -706,6 +750,37 @@ public final class ReconnectSim {
             listenWanted = false;
             dialToken++;
             policy = null;
+        }
+
+        /** The background service looks after each change (the app: on the main thread, after it). */
+        private void serviceCheck() {
+            w.at(0, guard(new Runnable() {
+                public void run() {
+                    if (!screen && !keepsRunning()) end("the background service ended: nothing to do until the car's Bluetooth connects");
+                }
+            }));
+        }
+
+        /**
+         * 0.5.0: the car's ACL or hands-free broadcast reaches the app's manifest receiver, which
+         * starts the service (or, when another broadcast started it meanwhile, tells it: Bridge.carConnected).
+         */
+        private void startInBackground(final String how) {
+            w.at(BROADCAST + PHONE_PROCESS_START, new Runnable() {
+                public void run() {
+                    if (!w.acl || !w.phoneBt) return;
+                    if (!open) {
+                        if (w.phoneBackgroundRefused) {
+                            w.log("PHONE", "[Android refused to start the background service]");
+                            return;
+                        }
+                        start("started in the background by the car's Bluetooth connecting (" + how + ")");
+                    }
+                    watch.acl(true, w.now);
+                    report(how + " broadcast (it started the app)");
+                    if (!policy.stayOn()) policy.onStay(true);
+                }
+            });
         }
 
         private Runnable guard(final Runnable r) {
@@ -722,7 +797,7 @@ public final class ReconnectSim {
             w.at(POLL, new Runnable() {
                 public void run() {
                     if (!open || gen != g) return;
-                    if (w.phoneProfiles) watch.profiles(Boolean.valueOf(w.acl && w.now - w.aclSince >= HFP_AFTER_ACL));
+                    if (w.phoneProfiles) watch.profiles(Boolean.valueOf(w.acl && w.now - w.aclSince >= w.hfpAfterAcl));
                     report("the phone's profiles");
                     poll(g);
                 }
@@ -734,8 +809,27 @@ public final class ReconnectSim {
             if (c != null) policy.onCarLink(c.booleanValue(), source);
         }
 
+        /** The car's hands-free profile connected: the app reads the profiles; from 0.5.0 it also starts the app. */
+        void profileBroadcast() {
+            if (!w.phoneProfiles) return;
+            if (!open && w.phoneBackground && w.phoneStay) {
+                startInBackground("hands-free profile");
+                return;
+            }
+            w.at(BROADCAST, guard(new Runnable() {
+                public void run() {
+                    watch.profiles(Boolean.TRUE);
+                    report("the hands-free profile's broadcast");
+                }
+            }));
+        }
+
         void aclBroadcast(final boolean up) {
             if (!w.phoneAclEvents) return;
+            if (!open && up && w.phoneBackground && w.phoneStay) {
+                startInBackground("ACL");
+                return;
+            }
             w.at(BROADCAST, guard(new Runnable() {
                 public void run() {
                     watch.acl(up, w.now);
@@ -768,12 +862,12 @@ public final class ReconnectSim {
 
         void tapConnect() {
             w.taps++;
-            if (open) policy.onConnect();
+            if (screen) policy.onConnect();
         }
 
         void tapDisconnect() {
             w.taps++;
-            if (!open) return;
+            if (!screen) return;
             policy.onDisconnect();
             if (w.session != null) w.endSession("the phone's goodbye (Disconnect)", null, false, Closing.USER);
         }
@@ -781,7 +875,7 @@ public final class ReconnectSim {
         void tapStay(boolean on) {
             w.taps++;
             w.phoneStay = on;
-            if (open) policy.onStay(on);
+            if (screen) policy.onStay(on);
         }
 
         /** Whether the head unit's call would be accepted now. */
@@ -931,6 +1025,7 @@ public final class ReconnectSim {
         }
 
         public void changed() {
+            if (w.phoneBackground) serviceCheck();
         }
     }
 
@@ -967,6 +1062,9 @@ public final class ReconnectSim {
         w.crossRefuse = r.nextBoolean();
         w.phoneAclEvents = r.nextInt(3) != 0;
         w.phoneProfiles = r.nextInt(4) != 0;
+        // 0.5.0: half the runs with the phone in the pocket (it needs the ACL broadcasts to start)
+        w.phoneBackground = r.nextBoolean();
+        if (w.phoneBackground) w.phoneAclEvents = true;
         driveStart(w, 12000);
         w.runFor(30000);
         w.expectConnectedNow("before the trouble");
@@ -1016,7 +1114,7 @@ public final class ReconnectSim {
                                 }
                                 break;
                             case 4: w.hu.screenOpened(); w.taps--; break; // started again (not a tap counted)
-                            default: w.phone.openApp(); break;
+                            default: if (!w.phoneBackground) w.phone.openApp(); break; // in the pocket: it stays closed
                         }
                     }
                 });
@@ -1026,8 +1124,8 @@ public final class ReconnectSim {
         w.log("CHECK", "trouble plan: " + plan);
         w.runUntil(new World.Cond() {
             public boolean holds() {
-                return w.now > start + span && w.phoneBt && w.acl && w.androidAuto && !carAway[0] && w.phone.open
-                        && w.hu.alive;
+                return w.now > start + span && w.phoneBt && w.acl && w.androidAuto && !carAway[0]
+                        && (w.phone.open || w.phoneBackground) && w.hu.alive;
             }
         }, 400000);
         long t = w.now;
@@ -1563,6 +1661,161 @@ public final class ReconnectSim {
                         w.phone.tapStay(true);
                         w.runFor(20000);
                         w.expectConnected("Stay connected on", t, 8000);
+                    }
+                },
+                // ---- 0.5.0: the phone app in the background ----
+                new Scenario("pocket: a new drive starts the phone app by itself; connected with no tap") {
+                    void run(World w) {
+                        w.phoneBackground = true;
+                        w.hu.start(); // the head unit's app, as the car's Bluetooth starts it
+                        w.runFor(1000);
+                        long t = w.now;
+                        w.linkUp(); // the phone app is not running; Stay connected was left on
+                        w.runFor(12000);
+                        w.androidAuto(true);
+                        w.runFor(30000);
+                        w.expectConnected("drive start, the phone in the pocket", t, 10000);
+                        if (w.phone.screen) w.fail("the phone's screen opened");
+                        w.expectTaps(0);
+                    }
+                },
+                new Scenario("pocket: the screen closes during a session; the owner's Bluetooth toggle three times") {
+                    void run(World w) {
+                        w.phoneBackground = true;
+                        driveStart(w, 12000);
+                        w.runFor(30000);
+                        w.phone.closeApp();
+                        w.runFor(30000);
+                        w.expectConnectedNow("the screen closed: the session goes on");
+                        if (w.sessions.size() != 1) w.fail("the screen closing ended the session");
+                        for (int k = 0; k < 3; k++) {
+                            w.phoneBluetooth(false);
+                            w.runFor(5000);
+                            if (w.phone.open) w.fail("toggle " + (k + 1) + ": the background service still runs with Bluetooth off");
+                            w.phoneBluetooth(true); // Android Auto turns it back on
+                            long t = w.now;
+                            w.runFor(40000);
+                            w.expectConnected("toggle " + (k + 1), t, 15000);
+                        }
+                        w.expectTaps(0);
+                    }
+                },
+                new Scenario("pocket: the car's Bluetooth goes before parked (car run 3); unparked, the link comes back") {
+                    void run(World w) {
+                        w.phoneBackground = true;
+                        driveStart(w, 12000);
+                        w.runFor(30000);
+                        w.phone.closeApp();
+                        w.runFor(5000);
+                        w.linkDown("the car turned off");
+                        w.runFor(11000);
+                        w.hu.carEvent("parked"); // the goodbye cannot reach the phone
+                        w.runFor(60000);
+                        if (w.phone.open) w.fail("the phone app still runs with the car's Bluetooth gone");
+                        w.hu.carEvent("unparked");
+                        w.runFor(1400);
+                        long t = w.now;
+                        w.linkUp();
+                        w.runFor(40000);
+                        w.expectConnected("the car back", t, 10000);
+                        w.expectTaps(0);
+                    }
+                },
+                new Scenario("pocket: parked with the car's Bluetooth still up; the head unit calls back") {
+                    void run(World w) {
+                        w.phoneBackground = true;
+                        driveStart(w, 12000);
+                        w.runFor(30000);
+                        w.phone.closeApp();
+                        w.runFor(5000);
+                        w.hu.carEvent("parked"); // the goodbye reaches the phone: it listens in the background
+                        w.runFor(60000);
+                        w.expectNotConnected("parked");
+                        if (!w.phone.open) w.fail("the phone app stopped while it waits for the call back");
+                        long t = w.now;
+                        w.hu.carEvent("unparked");
+                        w.runFor(40000);
+                        w.expectConnected("unparked", t, 10000);
+                        w.expectTaps(0);
+                    }
+                },
+                new Scenario("pocket: Stay connected off, then the screen closes: the goodbye closed, as before") {
+                    void run(World w) {
+                        w.phoneBackground = true;
+                        driveStart(w, 12000);
+                        w.runFor(30000);
+                        w.phone.tapStay(false);
+                        w.runFor(2000);
+                        w.expectConnectedNow("Stay connected off keeps the session");
+                        w.phone.closeApp();
+                        w.runFor(10000);
+                        w.expectNotConnected("the screen closed with Stay connected off");
+                        if (w.phone.open) w.fail("the app still runs with Stay connected off and its screen closed");
+                        w.linkDown("the car turned off");
+                        w.runFor(20000);
+                        w.linkUp();
+                        w.runFor(30000);
+                        w.expectNotConnected("Stay connected off: nothing starts by itself");
+                    }
+                },
+                new Scenario("pocket: Disconnect, the screen closes; nothing until the car's Bluetooth connects again") {
+                    void run(World w) {
+                        w.phoneBackground = true;
+                        driveStart(w, 12000);
+                        w.runFor(30000);
+                        w.phone.tapDisconnect();
+                        w.runFor(5000);
+                        w.phone.closeApp();
+                        w.runFor(90000);
+                        w.expectNotConnected("after Disconnect");
+                        if (w.phone.open) w.fail("the background service runs after Disconnect");
+                        w.linkDown("the car turned off");
+                        w.runFor(20000);
+                        long t = w.now;
+                        w.linkUp();
+                        w.runFor(40000);
+                        w.expectConnected("the car's Bluetooth connected again", t, 10000);
+                        w.expectTaps(1);
+                    }
+                },
+                new Scenario("pocket: the hands-free profile comes 15 s after the link; its broadcast starts the phone app again") {
+                    void run(World w) {
+                        w.phoneBackground = true;
+                        w.hfpAfterAcl = 15000;
+                        w.autoOn = false; // the head unit only listens once switched on: the phone's first calls fail
+                        w.hu.start();
+                        w.runFor(1000);
+                        w.linkUp();
+                        w.runFor(14000);
+                        // an ACL link the profiles do not confirm within 10 s looks gone (seen on the next
+                        // look, every 2 s): the service ends
+                        if (w.phone.open) w.fail("the link looked gone, yet the background service still runs");
+                        w.runFor(4000); // the profile connects 15 s after the link and starts it again
+                        if (!w.phone.open) w.fail("the hands-free profile's broadcast did not start the phone app");
+                        w.androidAuto(true);
+                        long t = w.now;
+                        w.hu.tapSwitch(true);
+                        w.runFor(40000);
+                        w.expectConnected("after the switch", t, 25000);
+                        if (w.phone.screen) w.fail("the phone's screen opened");
+                        w.expectTaps(1);
+                    }
+                },
+                new Scenario("pocket: Android refuses the background start; opening the app connects") {
+                    void run(World w) {
+                        w.phoneBackground = true;
+                        w.phoneBackgroundRefused = true;
+                        w.hu.start();
+                        w.runFor(1000);
+                        w.linkUp();
+                        w.runFor(12000);
+                        w.androidAuto(true);
+                        w.runFor(90000); // the head unit's backup calls find no listener
+                        w.expectNotConnected("refused");
+                        long t = w.now;
+                        w.phone.openApp();
+                        w.runFor(30000);
+                        w.expectConnected("the app opened", t, 10000);
                     }
                 });
     }

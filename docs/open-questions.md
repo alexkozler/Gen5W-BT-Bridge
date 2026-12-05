@@ -5,7 +5,8 @@ Ordered by when they block. "Car test" means a step in [test-plan.md](test-plan.
 ## Phase 1 (answered by the car tests)
 
 Run 1 (2026-12-04) answered 1 to 3 and part of 8; run 2 answered 22 to 24; run 3 (2026-12-05)
-answered 25 to 27 and the `parked` half of 20 ([compatibility.md](compatibility.md), Results so far).
+answered 25 to 27 and the `parked` half of 20 ([compatibility.md](compatibility.md), Results so far). Question 28 is
+for 0.5.0's pocket steps.
 
 | # | Question | How it gets answered |
 | --- | --- | --- |
@@ -26,13 +27,14 @@ answered 25 to 27 and the `parked` half of 20 ([compatibility.md](compatibility.
 | 25 | Why was the app's process at `oom_adj` 7 ("previous") behind Android Auto in run 2 with the foreground service on? | **This head unit does not honour the foreground service** (run 3): Android's own record (`getRunningServices`) says the service is started but not in the foreground, 2 s after `startForeground` and every time after; the process is at importance 400 (background) behind Android Auto. It lived through the run with about 2.3 GB free (the low-memory killer reaches that level below 84 MB), so it stays alive by spare memory, not by Android's promise. Matters for Phase 2's service with no screen |
 | 26 | Does Broadcom's hands-free lookup answer on this head unit, and does it name the phone? | **Yes** (run 3): it answered in 6 to 11 ms with the connected phone, and 0 phones when none was connected; switched on mid-drive, the head unit followed that phone at once |
 | 27 | Does the owner's phone get the ACL broadcasts at all (Android 17)? | **Yes, with the receiver exported** (run 3): `ACL events seen 4`, the car's Bluetooth going and coming twice. Runs 1 and 2 never got them with the receiver registered at run time as not exported. 0.4.2 registers it as exported (they are protected broadcasts, sent only by the system), and also reads the car's link from the public hands-free and audio profiles and from the phone's own Bluetooth state |
+| 28 | Does Android 17 let the phone app start its background service from the car's `ACL_CONNECTED` (or its hands-free or audio profile connecting), with the app closed and its battery setting left at the default? | 0.5.0 ([ADR 0009](decisions/0009-phone-in-the-background.md)). AOSP sends the Bluetooth broadcasts with a short allowance to start a foreground service; Android's documentation does not list it. The test plan's pocket steps: the log shows "starting the background service" and then either "the service runs" or "Android refused to start the service". If refused: the battery setting on Unrestricted, then Companion Device Manager (question 10) |
 
 ## Before Phase 2
 
 | # | Question | Notes |
 | --- | --- | --- |
 | 9 | Which pairing scheme for app-level authentication, given what Android 4.4 offers? | Proposed in [ADR 0006](decisions/0006-app-level-authentication.md): TLS 1.2 through `SSLEngine` if this unit has it, else the Noise framework; decided by run 2's crypto check |
-| 10 | Can Companion Device Manager associate the car's existing Classic bond without a discovery scan? | Docs are unclear; test on the phone. Decides how the phone app wakes when the car connects, to run [ADR 0008](decisions/0008-reconnect-policy.md)'s rules in the background |
+| 10 | Can Companion Device Manager associate the car's existing Classic bond without a discovery scan? | Docs are unclear; test on the phone. 0.5.0 wakes the phone app from the car's `ACL_CONNECTED` instead ([ADR 0009](decisions/0009-phone-in-the-background.md)); Companion Device Manager is the fallback if Android refuses that start (question 28) |
 | 11 | Should the head unit service start on its own, and when? | **Owner's decision (2026-12-04):** yes, with the phone's Bluetooth connection, accepting only that phone; off by default ([ADR 0005](decisions/0005-head-unit-starts-with-the-phone.md)). 0.3.0 also stops it on HMG-API's car events, telling the phone first |
 | 11b | With two phones connected to the car, which one is the driver's? | 0.2.0 follows the first to connect. The phone running Android Auto is the natural answer; the phone side can tell more easily than the head unit |
 | 11c | Can the head unit tell that Android Auto is up, to start listening after it rather than after a fixed wait? | 0.3.0 listens 5 s after HMG-API's `aa_connected` projection event, or 60 s after the phone connected without one ([ADR 0007](decisions/0007-hmgapi-mod-only.md)). Run 2 step 5 logs which happened, and the Android Auto receiver's process state; HMG-API's map for this car is unchecked |

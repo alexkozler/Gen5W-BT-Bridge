@@ -24,7 +24,9 @@ Gradle. [Learning from it](#learning-from-it) maps where each piece is, and
 
 ## Status
 
-Current version: **0.4.3**, 0.4.2 with two small fixes from run 3. Run 1 used 0.1.0; run 2 used 0.4.0 and 0.4.1, and found that closing
+Current version: **0.5.0**: the phone side keeps the link with its app closed, started by the car's
+Bluetooth connecting ([ADR 0009](docs/decisions/0009-phone-in-the-background.md)); not run in the car
+yet. 0.4.3 is 0.4.2 with two small fixes from run 3. Run 1 used 0.1.0; run 2 used 0.4.0 and 0.4.1, and found that closing
 the head unit app's screen crashed it on this head unit, and that the two sides did not find each
 other by themselves. 0.4.2 puts the screen behind instead, and connects the phone and the car with
 no taps when both have their automatic switch on. Run 3's first part (2026-12-05) showed that in
@@ -35,7 +37,7 @@ themselves after the phone's Bluetooth and after the car went off and on.
 | --- | --- | --- |
 | 0 | Research: what Gen5W, NEMESIS and HMG-API offer | Done ([phase0-audit.md](docs/phase0-audit.md)) |
 | 1 | Bluetooth test link, test messages only | **Works on one car** (0.1.0): a 2022 Ioniq 5 (US, software 260903) with an Android 17 phone, both directions, no failed message in a first run. The Android Auto, call and uninstall checks still need a logged run |
-| 2 | A safe, authenticated link that starts and stops with the phone and the car, and reconnects by itself | Started: starting with the phone, stopping with the car, and reconnecting both ways (with a heartbeat, [ADR 0008](docs/decisions/0008-reconnect-policy.md)) are built; starting with the phone and reconnecting worked in the car (run 3), the phone side only while its test app is in front. Authentication is proposed ([ADR 0006](docs/decisions/0006-app-level-authentication.md)), not built |
+| 2 | A safe, authenticated link that starts and stops with the phone and the car, and reconnects by itself | Started: starting with the phone, stopping with the car, and reconnecting both ways (with a heartbeat, [ADR 0008](docs/decisions/0008-reconnect-policy.md)) are built; starting with the phone and reconnecting worked in the car (run 3) with the phone's test app in front; 0.5.0 runs the phone side with the app closed ([ADR 0009](docs/decisions/0009-phone-in-the-background.md)), not yet in the car. Authentication is proposed ([ADR 0006](docs/decisions/0006-app-level-authentication.md)), not built |
 | 3 | Reading vehicle data (battery and climate status), through HMG-API | Not started |
 | 4 | Showing it in Android Auto: an app in its launcher, and a widget if Android Auto allows one | Not started |
 | 5 | Setting a few things, one at a time, with a readback (the ambient light colour first) | Not started |

@@ -2,23 +2,26 @@ package com.gen5w.bridge.phone;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
+import android.app.NotificationManager;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
-import android.bluetooth.BluetoothManager;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.View;
-import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -37,15 +40,18 @@ import java.util.Set;
  * The phone test screen: choose the car among the already-paired devices, connect (or listen for
  * the head unit), hello, ping, and share the log. "Stay connected" (0.4.0) reconnects by itself
  * (Link and core PhonePolicy, ADR 0008), going by this phone's Bluetooth and the car's link to it
- * (BtWatch, while this screen is open). The screen stays on while the app is in front: the
- * connection lives only while this screen does (Android 12+ freezes background apps that have no
- * foreground service), so keep it in front on the phone while Android Auto runs on the car.
+ * (BtWatch). From 0.5.0 the link belongs to the app (Bridge), not to this screen: the background
+ * service (LinkService, ADR 0009) keeps it with the screen closed while Stay connected has something
+ * to do, and the car's Bluetooth connecting starts the service with the app closed (CarConnected).
+ * While visible, this screen starts the service as soon as it is needed, and shows whether it runs
+ * and what may keep Android from starting it (the app's battery setting).
  */
-public final class PhoneActivity extends Activity implements Link.Events {
+public final class PhoneActivity extends Activity implements Bridge.Listener {
     private static final int REQ_BT = 1;
+    private static final int REQ_NOTES = 2;
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private BluetoothAdapter adapter; // null when the phone has no Bluetooth
+    private Bridge bridge;
     private Link link;
     private TextView status;
     private TextView log;
@@ -55,9 +61,12 @@ public final class PhoneActivity extends Activity implements Link.Events {
     private Button stayButton;
     /** This phone's Bluetooth and the car's link to it, for Stay connected. */
     private BtWatch watch;
+    /** Between onStart and onStop: Android lets the app start its foreground service. */
+    private boolean visible;
 
     private final Runnable refresh = new Runnable() {
         public void run() {
+            keepIfNeeded(); // also after a change that came while the service was still ending
             render();
         }
     };
@@ -65,12 +74,10 @@ public final class PhoneActivity extends Activity implements Link.Events {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        prefs = getSharedPreferences("bridge", MODE_PRIVATE);
-        BluetoothManager bm = getSystemService(BluetoothManager.class);
-        adapter = bm == null ? null : bm.getAdapter();
-        link = new Link(this, adapter);
-        watch = new BtWatch(this, adapter, link);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        bridge = Bridge.hold(this, this, "the screen");
+        prefs = bridge.prefs;
+        link = bridge.link;
+        watch = bridge.watch;
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -166,7 +173,16 @@ public final class PhoneActivity extends Activity implements Link.Events {
                 toggleStay();
             }
         });
-        stayRow.addView(stayButton, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        stayRow.addView(stayButton, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2));
+        Button settings = new Button(this);
+        settings.setText(R.string.app_settings);
+        settings.setAllCaps(false);
+        settings.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                appSettings();
+            }
+        });
+        stayRow.addView(settings, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         root.addView(stayRow);
 
         logScroll = new ScrollView(this);
@@ -177,9 +193,7 @@ public final class PhoneActivity extends Activity implements Link.Events {
         root.addView(logScroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
 
-        PLog.i("Bridge POC " + Version.NAME + " on Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")");
-        link.setCar(prefs.getString("car", null));
-        watch.start();
+        PLog.i("screen: opened" + (LinkService.running ? " (the background service holds the link)" : ""));
         if (prefs.getBoolean("stay", false)) {
             if (hasBluetooth()) link.setStay(true); // opening the app counts as asking for the car
             else PLog.w("stay connected is on, but the Nearby devices permission is not granted");
@@ -188,13 +202,40 @@ public final class PhoneActivity extends Activity implements Link.Events {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        visible = true;
+        keepIfNeeded();
+        render();
+    }
+
+    @Override
+    protected void onStop() {
+        visible = false;
+        main.removeCallbacks(refresh);
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
-        watch.stop();
-        link.quit();
+        main.removeCallbacks(refresh);
+        PLog.i("screen: closed" + (LinkService.running ? "; the background service keeps the link" : ""));
+        bridge.release(this);
         super.onDestroy();
     }
 
-    /** Stay connected (kept across app starts): reconnect by itself while the app is in front. */
+    /** Bridge.Listener (main thread): the link changed. */
+    public void changed() {
+        keepIfNeeded();
+        if (visible) render();
+    }
+
+    /** While this screen is visible Android lets the app start its service: start it when Stay connected needs it. */
+    private void keepIfNeeded() {
+        if (visible && !LinkService.running && link.needsBackground()) LinkService.keep(this);
+    }
+
+    /** Stay connected (kept across app starts): reconnect by itself, also with the screen closed. */
     private void toggleStay() {
         final boolean on = !prefs.getBoolean("stay", false);
         if (on && prefs.getString("car", null) == null) {
@@ -211,15 +252,10 @@ public final class PhoneActivity extends Activity implements Link.Events {
             public void run() {
                 prefs.edit().putBoolean("stay", true).apply();
                 link.setStay(true);
+                askNotifications();
                 render();
             }
         });
-    }
-
-    /** Link.Events: from the worker thread. */
-    public void changed() {
-        main.removeCallbacks(refresh);
-        main.post(refresh);
     }
 
     private void render() {
@@ -236,7 +272,10 @@ public final class PhoneActivity extends Activity implements Link.Events {
         if (link.stayOn() && stay.length() > 0) b.append(" — ").append(stay);
         b.append('\n');
         b.append("Car's Bluetooth: ").append(link.carLinkText()).append(" (").append(watch.describe()).append(")\n");
-        b.append("Bluetooth permission: ").append(hasBluetooth() ? "granted" : "not granted");
+        b.append("Background: ").append(background()).append('\n');
+        b.append("Battery: ").append(battery()).append('\n');
+        b.append("Bluetooth permission: ").append(hasBluetooth() ? "granted" : "not granted")
+                .append("; notifications: ").append(notificationsOn() ? "on" : "off (the service shows only in Android's task manager)");
         status.setText(b.toString());
         stayButton.setText(link.stayOn() ? "Stay connected: ON" : "Stay connected: off");
         StringBuilder l = new StringBuilder();
@@ -271,7 +310,7 @@ public final class PhoneActivity extends Activity implements Link.Events {
     }
 
     private void chooseCar() {
-        BluetoothAdapter a = adapter;
+        BluetoothAdapter a = bridge.adapter;
         if (a == null) {
             toast("This phone has no Bluetooth");
             return;
@@ -339,7 +378,9 @@ public final class PhoneActivity extends Activity implements Link.Events {
         b.append("State: ").append(link.state).append(" — ").append(Redact.text(link.detail)).append('\n');
         b.append("Hello: ").append(link.lastHello).append('\n').append("Ping: ").append(link.lastPing).append('\n');
         b.append("Stay connected: ").append(link.stayOn() ? "on — " + link.stayText() : "off")
-                .append(", car's Bluetooth: ").append(link.carLinkText()).append(" (").append(watch.describe()).append(")\n\n");
+                .append(", car's Bluetooth: ").append(link.carLinkText()).append(" (").append(watch.describe()).append(")\n");
+        b.append("Background: ").append(background()).append("; battery: ").append(battery())
+                .append("; notifications: ").append(notificationsOn() ? "on" : "off").append("\n\n");
         for (String s : PLog.all()) b.append(s).append('\n');
         Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_SUBJECT, "Bridge POC log").putExtra(Intent.EXTRA_TEXT, b.toString());
@@ -367,8 +408,13 @@ public final class PhoneActivity extends Activity implements Link.Events {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
-        if (code != REQ_BT) return;
         boolean ok = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
+        if (code == REQ_NOTES) {
+            PLog.i("notification permission " + (ok ? "granted" : "refused (the background service runs anyway)"));
+            render();
+            return;
+        }
+        if (code != REQ_BT) return;
         PLog.i("Nearby devices permission " + (ok ? "granted" : "refused"));
         if (ok) watch.permissionGranted();
         Runnable r = afterPermission;
@@ -376,6 +422,46 @@ public final class PhoneActivity extends Activity implements Link.Events {
         if (ok && r != null) r.run();
         else if (!ok) toast("The app needs the Nearby devices permission to talk to the car");
         render();
+    }
+
+    // ---- the background (ADR 0009) ----
+
+    private String background() {
+        if (LinkService.running) return "the service runs (Stay connected goes on with the screen closed)";
+        if (link.stayOn()) return "not needed now (the car's Bluetooth connecting starts it)";
+        return "off (Stay connected is off)";
+    }
+
+    /** The app's battery setting: Android may refuse to start the service from the background unless it is Unrestricted. */
+    private String battery() {
+        ActivityManager am = getSystemService(ActivityManager.class);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && am != null && am.isBackgroundRestricted()) {
+            return "restricted: Android will not start the app by itself (App settings > Battery > Unrestricted)";
+        }
+        PowerManager pm = getSystemService(PowerManager.class);
+        if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) return "unrestricted";
+        return "optimized (if the car's Bluetooth does not start the app, set App settings > Battery to Unrestricted)";
+    }
+
+    private boolean notificationsOn() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        return nm != null && nm.areNotificationsEnabled();
+    }
+
+    /** Android 13+: the service's notification. Asked once, when Stay connected goes on; it runs without. */
+    private void askNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || notificationsOn() || prefs.getBoolean("askedNotes", false)) return;
+        prefs.edit().putBoolean("askedNotes", true).apply();
+        requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTES);
+    }
+
+    /** Android's page for this app: battery use, notifications, permissions. */
+    private void appSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null)));
+        } catch (RuntimeException e) {
+            toast("This phone has no app settings page to open");
+        }
     }
 
     // ---- small helpers ----

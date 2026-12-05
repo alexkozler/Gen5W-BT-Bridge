@@ -5,8 +5,8 @@
      Android 8 and later. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.gen5w.bridge.phone"
-    android:versionCode="7"
-    android:versionName="0.4.3">
+    android:versionCode="8"
+    android:versionName="0.5.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     <!-- Android 12 and later: talking to a device that is already paired (runtime permission,
          "Nearby devices"). No BLUETOOTH_SCAN: the app never scans, it uses the existing pairing with
@@ -16,6 +16,12 @@
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <!-- Only for the TCP test against tools/mock-server on a PC (development without the car). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 0.5.0, Stay connected with the screen closed (docs/decisions/0009-phone-in-the-background.md):
+         a foreground service of type connectedDevice (Android 14+ also needs the Nearby devices
+         permission above for it), and its notification (Android 13+ asks; the service runs without). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:label="@string/app_name"
         android:theme="@android:style/Theme.DeviceDefault"
@@ -32,5 +38,23 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Holds the link to the car while Stay connected needs it with the screen closed. -->
+        <service
+            android:name=".LinkService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+        <!-- The car's Bluetooth connected (the link, or its hands-free or audio profile): starts the
+             service (chosen car and Stay connected on only). Exported because the system sends them;
+             they are protected broadcasts, so only the system can, and only to apps with the Nearby
+             devices permission. -->
+        <receiver
+            android:name=".CarConnected"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <action android:name="android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED" />
+                <action android:name="android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
