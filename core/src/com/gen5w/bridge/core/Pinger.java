@@ -15,7 +15,16 @@ public final class Pinger {
 
     public static PingStats run(ClientSession s, int count, int payloadChars, long timeoutMs, long gapMs, Progress progress)
             throws InterruptedException {
-        PingStats stats = new PingStats();
+        return run(s, count, payloadChars, timeoutMs, gapMs, progress, new PingStats());
+    }
+
+    /**
+     * The same, counting into the caller's stats, so that a run ended early (progress throws, or the
+     * thread is interrupted) still says how many pings went through. Each ping is counted before
+     * progress hears of it.
+     */
+    public static PingStats run(ClientSession s, int count, int payloadChars, long timeoutMs, long gapMs, Progress progress,
+            PingStats stats) throws InterruptedException {
         StringBuilder pb = new StringBuilder();
         for (int k = 0; k < Math.min(payloadChars, Protocol.MAX_PAYLOAD_CHARS); k++) pb.append((char) ('a' + k % 26));
         String payload = pb.toString();

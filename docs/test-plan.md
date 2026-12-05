@@ -401,6 +401,22 @@ on the phone choose the car and switch **Stay connected** on, and keep the app i
 9. What is left of Run 2 (steps 2 to 9) can go on with 0.4.2. Its expected head unit lines from
    before 0.4.2 (`listening once Android Auto is up, or in 60 s`) now read as in step 2 above.
 
+**First part, 2026-12-05:** steps 1 (Close screen), 3 (once), 4, 5, the Disconnect in 7, and 8
+passed ([compatibility.md](compatibility.md)). Still to do: 1 with Back; 2 as a new drive with the
+head unit shut down fully; 3 twice more; 6; the rest of 7; wired Android Auto. What the first part
+showed about the expectations above:
+
+- Step 5: on this car the phone's Bluetooth goes before `parked`, so the goodbye does not reach the
+  phone. The phone shows a plain end and calls the head unit once the car's Bluetooth is back.
+- Step 3: the head unit's backup call is due 15 s after the phone's Bluetooth connects only once it
+  has heard an Android Auto event since Automatic start went on. Switched on with Android Auto
+  already up, it is 60 s; the phone calls first either way.
+
+The rest of run 3 goes on with **0.4.3**, which is 0.4.2 with two fixes from the first part: the head
+unit's `SERVER` line no longer stays at `STOPPING` after the server has stopped (Stop, then
+Automatic start off), and the phone's log counts a ping run stopped by hand (`ping: stopped after
+N of M: … ok, … failed; RTT …`). Install both as above; nothing else changes.
+
 ## Coverage of design section 15
 
 | Design scenario | Here |

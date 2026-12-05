@@ -1,9 +1,10 @@
 # Docs
 
-Status on 2026-12-04: Phase 0 desk research done. Phase 1 proof of concept built and run on the car
-once: **stock Bluetooth RFCOMM works on Gen5W in both roles**. Phase 1 is not finished: the Android
-Auto, call and uninstall tests still need logged runs ([compatibility.md](compatibility.md)). 0.4.2, the
-version for run 3, is an HMG-API mod ([ADR 0007](decisions/0007-hmgapi-mod-only.md)) that connects
+Status on 2026-12-05: Phase 0 desk research done. Phase 1 proof of concept built and run on the car
+three times: **stock Bluetooth RFCOMM works on Gen5W in both roles**, and with 0.4.2 the phone and
+the car find each other by themselves (run 3, first part). Phase 1 is not finished: the Android
+Auto, call and uninstall tests still need logged runs ([compatibility.md](compatibility.md)). 0.4.3
+(0.4.2 with two small fixes) is an HMG-API mod ([ADR 0007](decisions/0007-hmgapi-mod-only.md)) that connects
 the phone and the car by themselves and reconnects after drops ([ADR 0008](decisions/0008-reconnect-policy.md)),
 and keeps its head unit service running with the screen behind ([ADR 0005](decisions/0005-head-unit-starts-with-the-phone.md), 0.4.2).
 

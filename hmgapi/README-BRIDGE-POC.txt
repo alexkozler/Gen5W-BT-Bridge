@@ -1,4 +1,4 @@
-Gen5W Bridge POC 0.4.2 (HMG-API mod "gen5w-bridge") - a test, not a feature
+Gen5W Bridge POC 0.4.3 (HMG-API mod "gen5w-bridge") - a test, not a feature
 ==========================================================================
 
 What it is
@@ -52,8 +52,9 @@ The test screen
   the probe (what Android and HMG-API report; read only) and the log.
 - Close screen (and Back) puts the screen behind; a started listener
   goes on, and Stop ends it. While anything runs, the app keeps a
-  notification ("Bluetooth link for the phone app"), so that Android does
-  not end it with the screen closed. (0.4.0 and 0.4.1 crashed when their
+  notification ("Bluetooth link for the phone app") to ask Android to keep
+  it; this head unit does not honour that, but in the car tests the app
+  lived on with its screen closed. (0.4.0 and 0.4.1 crashed when their
   screen was closed: this head unit does not let an app close its own
   screen the usual way.)
 - Restart the head unit once after installing the mod, even if HMG-API

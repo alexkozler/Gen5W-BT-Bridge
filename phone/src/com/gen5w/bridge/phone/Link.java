@@ -722,6 +722,7 @@ final class Link {
         stopPing = false;
         post(new Runnable() {
             public void run() {
+                final PingStats st = new PingStats(); // counted as it goes: a run stopped by hand still says how far it got
                 try {
                     ClientSession s = session;
                     if (s == null || s.isClosed()) {
@@ -730,7 +731,7 @@ final class Link {
                     }
                     PLog.i("ping: " + count + " pings, " + gapMs + " ms apart, 64-char payload");
                     final long t0 = SystemClock.elapsedRealtime();
-                    PingStats st = Pinger.run(s, count, 64, 5000, gapMs, new Pinger.Progress() {
+                    Pinger.run(s, count, 64, 5000, gapMs, new Pinger.Progress() {
                         public void onPing(int seq, double rttMs, String error) {
                             if (error != null) PLog.w("ping " + seq + ": " + error);
                             else if (seq % 10 == 0 || seq == count) {
@@ -740,13 +741,15 @@ final class Link {
                             }
                             if (stopPing) throw new StopRun();
                         }
-                    });
+                    }, st);
                     lastPing = st.summary();
                     PLog.i("ping: " + lastPing);
                 } catch (StopRun e) {
-                    PLog.i("ping: stopped");
+                    lastPing = "stopped after " + (st.okCount() + st.failedCount()) + " of " + count + ": " + st.summary();
+                    PLog.i("ping: " + lastPing);
                 } catch (InterruptedException e) {
-                    PLog.i("ping: interrupted");
+                    lastPing = "interrupted after " + (st.okCount() + st.failedCount()) + " of " + count + ": " + st.summary();
+                    PLog.i("ping: " + lastPing);
                 } finally {
                     pinging = false;
                     events.changed();

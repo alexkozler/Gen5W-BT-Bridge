@@ -56,6 +56,11 @@ final class RfcommServer {
                 } finally {
                     synchronized (RfcommServer.this) {
                         looping = false; // with restart, under the same lock: no start() is lost
+                        // a stop() that came after the loop's own last word: it is over now
+                        if ("stopping".equals(Status.server)) {
+                            Status.server = "stopped";
+                            Status.serverDetail = "";
+                        }
                         if (restart) {
                             restart = false;
                             HLog.i("server: starting again");
@@ -68,12 +73,16 @@ final class RfcommServer {
         thread.start();
     }
 
-    /** Stops listening and ends a connected session. Does not block (closing the sockets unblocks the thread). */
+    /**
+     * Stops listening and ends a connected session. Does not block (closing the sockets unblocks the
+     * thread). Nothing running: nothing to do, and the status stays what the last loop left (car run
+     * 3: a second stop after the loop had ended showed "stopping" until the next start).
+     */
     synchronized void stop() {
         restart = false;
-        if (thread == null) return;
+        if (!looping) return;
         stopping = true;
-        Status.server = "stopping";
+        if (!"failed".equals(Status.server)) Status.server = "stopping";
         StreamConnection.quietClose(listener);
         StreamConnection.quietClose(socket);
         if (Status.current != null && "phone connected in".equals(Status.currentDirection)) Status.current.close();

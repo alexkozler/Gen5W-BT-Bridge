@@ -288,6 +288,22 @@ public final class CoreTest {
         }
         PingStats st = Pinger.run(s, 50, 100, 2000, 0, null);
         eq(Integer.valueOf(50), Integer.valueOf(st.okCount()), "50 pings answered and checked");
+        // a run stopped by hand (the phone's progress throws) keeps what it counted in the caller's stats
+        PingStats part = new PingStats();
+        boolean stopped = false;
+        try {
+            Pinger.run(s, 300, 64, 2000, 0, new Pinger.Progress() {
+                public void onPing(int seq, double rttMs, String error) {
+                    if (seq == 7) throw new IllegalStateException("stop");
+                }
+            }, part);
+        } catch (IllegalStateException e) {
+            stopped = true;
+        }
+        check(stopped, "the progress ended the run");
+        eq(Integer.valueOf(7), Integer.valueOf(part.okCount()), "a stopped run counted the 7 pings it made");
+        eq(Integer.valueOf(0), Integer.valueOf(part.failedCount()), "a stopped run counted no failures");
+        check(part.summary().startsWith("7 ok, 0 failed; RTT ms min "), "a stopped run's summary: " + part.summary());
         s.close();
         boolean threw = false;
         try {
