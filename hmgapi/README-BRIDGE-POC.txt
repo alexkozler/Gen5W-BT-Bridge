@@ -64,17 +64,16 @@ Phone side
 Install bridge-poc-phone-<version>.apk on the phone (allow installing
 from this source when Android asks), open "Bridge POC", allow "Nearby
 devices", tap Choose car and pick the car's entry among the paired
-devices. Keep the phone app in front with the screen on during a test:
-this test app does not run in the background. When the car closes the
-link, the phone says why ("the car is parked", "the head unit is shutting
-down"). With "Stay connected" on, the phone reconnects by itself while the
-app is in front: it calls the car when the car's Bluetooth connects or
-the phone's own Bluetooth comes back on, waits for the car to call back
-after the car's goodbye, calls again for a minute after the link drops,
-and stops when the car's Bluetooth goes. With it off, it does not try
-again by itself.
+devices. When the car closes the link, the phone says why ("the car is
+parked", "the head unit is shutting down"). With "Stay connected" on, the
+phone reconnects by itself, also with its app closed (from 0.5.0; it
+shows a notification while it holds the link): it calls the car when the
+car's Bluetooth connects or the phone's own Bluetooth comes back on,
+waits for the car to call back after the car's goodbye, calls again for
+a minute after the link drops, and stops when the car's Bluetooth goes.
+With it off, it does not try again by itself.
 
-The tests are in docs/test-plan.md in the source ("Run 3").
+The tests are in docs/test-plan.md in the source.
 
 Save to USB
 Writes BRIDGE/<time>/ to the stick: report.txt (status and probe; device

@@ -478,6 +478,7 @@ public final class CoreTest {
         final Object[] note = new Object[4];
         final ClientSession[] self = new ClientSession[1];
         final String[] why = new String[1];
+        final java.util.concurrent.CountDownLatch told = new java.util.concurrent.CountDownLatch(1); // onClosed comes after the end
         ClientSession s = new ClientSession(c, Protocol.MAX_FRAME_BYTES, new ClientSession.Listener() {
             public void onNotification(String method, Map<String, Object> params) {
                 note[0] = method;
@@ -489,6 +490,7 @@ public final class CoreTest {
 
             public void onClosed(String w) {
                 why[0] = w;
+                told.countDown();
             }
         });
         self[0] = s;
@@ -505,7 +507,7 @@ public final class CoreTest {
         eq(Boolean.FALSE, note[3], "closing: shutdown says no call back");
         eq(StreamConnection.CLOSED_HERE + " (shutdown), after the other side hung up as asked", srv[0].endReason(),
                 "closing: server's end reason");
-        Thread.sleep(50);
+        check(told.await(1000, java.util.concurrent.TimeUnit.MILLISECONDS), "closing: the client's listener heard the end");
         eq(StreamConnection.CLOSED_HERE, why[0], "closing: the client closed it");
 
         // a client that ignores the notice is closed when the time is up
@@ -582,11 +584,13 @@ public final class CoreTest {
         // a server that stays (here: one that reads and never answers) is closed when the time is up
         Connection[] p = Loopback.pair(64 * 1024);
         final String[] why2 = new String[1];
+        final java.util.concurrent.CountDownLatch told2 = new java.util.concurrent.CountDownLatch(1);
         ClientSession s2 = new ClientSession(p[0], Protocol.MAX_FRAME_BYTES, new ClientSession.Listener() {
             public void onNotification(String method, Map<String, Object> params) {}
 
             public void onClosed(String w) {
                 why2[0] = w;
+                told2.countDown();
             }
         });
         s2.start();
@@ -601,6 +605,7 @@ public final class CoreTest {
         check(m.kind == Rpc.KIND_NOTIFICATION, "client goodbye: sent as a notification");
         eq(Boolean.FALSE, m.params.get("callBack"), "client goodbye: callBack on the wire");
         check(s2.awaitEnd(1000), "client goodbye: the staying case ends");
+        check(told2.await(1000, java.util.concurrent.TimeUnit.MILLISECONDS), "client goodbye: the staying case's listener heard the end");
         eq(StreamConnection.CLOSED_HERE + " (user)", why2[0], "client goodbye: end reason when the server stayed");
         p[1].close();
 
@@ -780,25 +785,30 @@ public final class CoreTest {
         // a silent other side (reads, never answers): dead after two misses, closed with why
         Connection[] p = Loopback.pair(64 * 1024);
         final String[] why = new String[1];
+        final java.util.concurrent.CountDownLatch told = new java.util.concurrent.CountDownLatch(1); // onClosed comes after the end
         ClientSession q = new ClientSession(p[0], Protocol.MAX_FRAME_BYTES, new ClientSession.Listener() {
             public void onNotification(String method, Map<String, Object> params) {}
 
             public void onClosed(String w) {
                 why[0] = w;
+                told.countDown();
             }
         });
         q.start();
         final Object[] dead2 = new Object[1];
+        final java.util.concurrent.CountDownLatch deadTold = new java.util.concurrent.CountDownLatch(1); // onDead comes after the abort
         long t0 = System.nanoTime();
         Heartbeat hq = Heartbeat.start(q, 100, 150, new Heartbeat.Listener() {
             public void onDead(String w) {
                 dead2[0] = w;
+                deadTold.countDown();
             }
         });
         check(q.awaitEnd(3000), "heartbeat: a silent link is closed");
         long ms = (System.nanoTime() - t0) / 1000000L;
         check(ms >= 350 && ms < 2500, "heartbeat: after one quiet beat and two misses (" + ms + " ms)");
-        Thread.sleep(50);
+        check(told.await(1000, java.util.concurrent.TimeUnit.MILLISECONDS), "heartbeat: the session's listener heard the end");
+        check(deadTold.await(1000, java.util.concurrent.TimeUnit.MILLISECONDS), "heartbeat: onDead was called");
         eq("heartbeat: 2 pings in a row had no answer", dead2[0], "heartbeat: onDead says why");
         eq("heartbeat: 2 pings in a row had no answer", why[0], "heartbeat: the session's end reason is the same");
         eq(Long.valueOf(2), Long.valueOf(hq.missed()), "heartbeat: two missed");

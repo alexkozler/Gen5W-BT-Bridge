@@ -194,4 +194,4 @@ Phase 3 is decided then, against the upstream state at that time.
 | Upstream samples, test guidance, licences read | Done for the parts Phase 1 needs; HMG-API's mod SDK samples are for Phase 3 |
 | Packaging strategy, ADR with pinned versions | Done: [ADR 0002](decisions/0002-packaging-nemesis-app-only-for-phase-1.md) and the table above |
 | Safe ADB route and recovery | Not needed for Phase 1: install and uninstall go through NEMESIS Manager, and diagnostics go to a USB stick |
-| Baseline of normal wired and wireless Android Auto, Bluetooth and sleep | **Open**: step 0 of [test-plan.md](test-plan.md) |
+| Baseline of normal wired and wireless Android Auto, Bluetooth and sleep | **Open**: not a separate step; [test-plan.md](test-plan.md)'s rules compare a problem against the bridge stopped instead |

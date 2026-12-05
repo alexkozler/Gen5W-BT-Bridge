@@ -16,7 +16,7 @@ A row turns into "works" only with a dated test-plan run that shows it.
 | Stopping with the car | From 0.3.0: on HMG-API's `shutdown` and `parked` events, after telling the phone (`bridge.closing`) | The head unit side's goodbye is covered by `tests/core.sh`. Run 3 (2026-12-05): turning the car off dropped the phone's Bluetooth about 11 s before `parked`, so no goodbye reached the phone (a plain end); nothing started while parked. `shutdown` not seen yet |
 | Calling the phone back | From 0.4.0: when it starts listening with Automatic start, when the car is unparked or woken, and on Start after Stop; never a phone that said goodbye itself ([ADR 0008](decisions/0008-reconnect-policy.md)) | The goodbye, call-back hint and heartbeat are covered by `tests/core.sh` and a PC run of the mock server. Run 3 (2026-12-05): never needed, the phone called first each time; after the phone's Disconnect the head unit listened without calling, as designed |
 | Bluetooth API | Stock `BluetoothAdapter`, secure RFCOMM | **Works on Gen5W**, both roles (2026-12-04): the service record registers, the phone connects in, the head unit connects out |
-| Owner's car | 2022 Ioniq 5 SEL, US, software 260903 | Tests 1, 2, 5 and a 5-minute soak passed 2026-12-04; finding each other with no taps passed 2026-12-05 (run 3) |
+| Owner's car | 2022 Ioniq 5 SEL, US, software 260903 | Connecting both ways (both roles) and a 5-minute soak passed 2026-12-04 (run 1); finding each other with no taps passed 2026-12-05 (run 3) |
 | Other Gen5W cars | Not targeted yet | – |
 
 Other mods: the mod changes nothing outside its own app, so it should not conflict with other
@@ -61,21 +61,21 @@ Fill the blanks at the next run.
 Run 1, 2026-12-04, head unit 0.1.0 and phone 0.1.0. The run's logs stay private; what they showed is below and in
 [open-questions.md](open-questions.md).
 
-| Scenario ([design](design.md) section 15) | Test | Result |
-| --- | --- | --- |
-| Factory Bluetooth, AA off | 1, 2 | **PASS** (phone connects in, 20 of 20 pings twice) |
-| Head unit connects out | 5 | **PASS** (1492 ms, 20 of 20 pings) |
-| 5-minute soak | – | **PASS** (300 of 300, median 87.7 ms) |
-| Wired AA active | 3 | Owner reports working; mode not in the logs, not scored |
-| Wireless AA active | 4 | Owner reports working; mode not in the logs, not scored |
-| AA starts after bridge / bridge after AA | 3a/3b, 4a/4b | NOT TESTED separately |
-| HFP call, media source, navigation prompt | 6 | NOT TESTED |
-| Unplug/replug USB, wireless disconnect | 3, 4 extras | NOT TESTED |
-| Ignition off / sleep / QuickBoot | 7 | NOT TESTED |
-| Phone app killed | 8 | NOT TESTED |
-| HU app stopped | 8 | Seen once outside a soak: the phone noticed at once (within the precision of matching the two clocks) |
-| Uninstall | 9 | NOT TESTED |
-| Everything else in section 15 | – | NOT APPLICABLE in Phase 1 (see [test-plan.md](test-plan.md)) |
+| Scenario ([design](design.md) section 15) | Result |
+| --- | --- |
+| Factory Bluetooth, AA off | **PASS** (phone connects in, 20 of 20 pings twice) |
+| Head unit connects out | **PASS** (1492 ms, 20 of 20 pings) |
+| 5-minute soak | **PASS** (300 of 300, median 87.7 ms) |
+| Wired AA active | Owner reports working; mode not in the logs, not scored |
+| Wireless AA active | Owner reports working; mode not in the logs, not scored |
+| AA starts after bridge / bridge after AA | NOT TESTED separately |
+| HFP call, media source, navigation prompt | NOT TESTED |
+| Unplug/replug USB, wireless disconnect | NOT TESTED |
+| Ignition off / sleep / QuickBoot | NOT TESTED |
+| Phone app killed | NOT TESTED |
+| HU app stopped | Seen once outside a soak: the phone noticed at once (within the precision of matching the two clocks) |
+| Uninstall | NOT TESTED |
+| Everything else in section 15 | NOT APPLICABLE in Phase 1 (see [test-plan.md](test-plan.md)) |
 
 Run 2, first part, 2026-12-04, head unit 0.4.0 (the HMG-API mod) and phone 0.4.0, short soaks and
 no full 5 minutes, Android Auto mode not noted, the head unit not restarted after installing the
@@ -108,17 +108,17 @@ Run 2, second part, 2026-12-04, head unit 0.4.1 (restarted once after the instal
 Run 3, first part, 2026-12-05, head unit 0.4.2 (restarted once after the install) and phone 0.4.2,
 Automatic start and Stay connected on, Android Auto running. Logs private.
 
-| What ([test-plan.md](test-plan.md), Run 3) | Result |
+| What | Result |
 | --- | --- |
-| The screen closed (step 1) | **PASS:** Close screen three times with a session up, twice during a soak. The soaks ran on, and each session lasted until the next test ended it (the longest 331 s, 185 requests, 0 errors). One process and one instance id for the whole run, no crash. Back not tried |
+| The screen closed | **PASS:** Close screen three times with a session up, twice during a soak. The soaks ran on, and each session lasted until the next test ended it (the longest 331 s, 185 requests, 0 errors). One process and one instance id for the whole run, no crash. Back not tried |
 | The foreground service (open question 25) | Android's own record says the service is started but **not** in the foreground, 2 s after `startForeground` and every time after: this head unit does not honour it. Behind Android Auto the process is at importance 400 (background), `oom_score_adj` 411 (Android's "previous app" level), which the low-memory killer reaches only below 84 MB free; about 2.3 GB were free. It lived on, by the head unit's spare memory rather than by Android's promise |
-| Switched on mid-drive (step 4) | **PASS:** the car's hands-free unit named the connected phone in 6 to 11 ms (and 0 phones when none was connected). The head unit listened within 0.1 s of the switch, with its backup call due 15 s later. The phone's Stay connected had used its 4 tries before the switch went on, so it waited listening; the owner tapped Connect before the backup call was due, and it connected on the second try |
-| The phone's Bluetooth off and on (step 3, once) | **PASS:** both sides saw the session end at once; the head unit stopped and ended its service. Bluetooth back on: the car's Bluetooth connected 1.5 s later, the head unit listened at once, and the phone called 3 s after the car's Bluetooth and connected in 0.8 s: 5.4 s from Bluetooth on to connected, no tap. The head unit's backup call was due in 60 s, not 15 s: no Android Auto event had come since the switch went on with Android Auto already up |
-| Parked and back (step 5) | **PASS, without the goodbye:** turning the car off dropped the phone's Bluetooth first, and `parked` came about 11 s later, so the phone saw a plain end. Nothing started while parked (the phone's hands-free tried once and failed). At `unparked` no phone was connected yet; the car's Bluetooth came 1.4 s later, and the phone was connected again 5.2 s after `unparked`, no tap. The head unit did not shut down |
+| Automatic start switched on mid-drive | **PASS:** the car's hands-free unit named the connected phone in 6 to 11 ms (and 0 phones when none was connected). The head unit listened within 0.1 s of the switch, with its backup call due 15 s later. The phone's Stay connected had used its 4 tries before the switch went on, so it waited listening; the owner tapped Connect before the backup call was due, and it connected on the second try |
+| The phone's Bluetooth off and on (once) | **PASS:** both sides saw the session end at once; the head unit stopped and ended its service. Bluetooth back on: the car's Bluetooth connected 1.5 s later, the head unit listened at once, and the phone called 3 s after the car's Bluetooth and connected in 0.8 s: 5.4 s from Bluetooth on to connected, no tap. The head unit's backup call was due in 60 s, not 15 s: no Android Auto event had come since the switch went on with Android Auto already up |
+| Parked and back | **PASS, without the goodbye:** turning the car off dropped the phone's Bluetooth first, and `parked` came about 11 s later, so the phone saw a plain end. Nothing started while parked (the phone's hands-free tried once and failed). At `unparked` no phone was connected yet; the car's Bluetooth came 1.4 s later, and the phone was connected again 5.2 s after `unparked`, no tap. The head unit did not shut down |
 | Android Auto down and up during a soak | `aa_disconnected`, then `aa_connected` 5 s later; the head unit kept following the phone, and the session and the soak went on |
-| Disconnect on the phone (step 7, first half) | **PASS:** goodbye `user`; the head unit hung up, noted that the phone said goodbye, and listened without calling. The park and Bluetooth toggle after it were not run |
-| The phone's Bluetooth events (step 8, open question 27) | The ACL broadcasts **arrive** now that the receiver is exported: `ACL events seen 4` (the car's Bluetooth down and up, twice). A `bluetooth event:` line for each change |
+| Disconnect on the phone | **PASS:** goodbye `user`; the head unit hung up, noted that the phone said goodbye, and listened without calling. The park and Bluetooth toggle after it were not run |
+| The phone's Bluetooth events (open question 27) | The ACL broadcasts **arrive** now that the receiver is exported: `ACL events seen 4` (the car's Bluetooth down and up, twice). A `bluetooth event:` line for each change |
 | Connect tries | 1 of 3 calls from the phone to a listening head unit needed a second try (the first one after the head unit began listening); the retry covered it |
 | Pings | 20 of 20 back to back, four times (median 70 to 137 ms). No ping failed in the two soaks, stopped by hand after about 40 and 150 pings |
-| Not run yet | Step 1 with Back; step 2 as a new drive with the head unit shut down; step 3 twice more; step 6 (the phone app closed); the second half of step 7; wired Android Auto; a QuickBoot `shutdown` and `wake` |
+| Not run yet | Back instead of Close screen; a new drive after the head unit shut down fully; the Bluetooth toggle twice more; the phone app closed; a park and a Bluetooth toggle after Disconnect; wired Android Auto; a QuickBoot `shutdown` and `wake`. Now in [test-plan.md](test-plan.md) (Run 4, and Still open) |
 | Small things found | The head unit's screen and report said `SERVER STOPPING` after the server had stopped, when Stop was followed by switching Automatic start off (a second stop of a server that had ended). The phone's log does not count the pings of a soak stopped by hand |
