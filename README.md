@@ -1,4 +1,4 @@
-# Gen5W-BT-Bridge
+# Gen5W-BT-Bridge (Proof of Concept)
 
 A private Bluetooth link between a Gen5W head unit (Android 4.4) and the phone running Android Auto,
 so that an app on the phone can show the car's own data, and later control a few of its functions,
